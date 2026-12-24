@@ -1,0 +1,161 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AttributeField } from '@/components/AttributeField';
+import { Dialog } from '@/components/Dialog';
+import { MoneyInput } from '@/components/MoneyInput';
+import { QtyInput } from '@/components/QtyInput';
+import { dispatchScan, useScanHandler } from '@/features/scan/scanRouter';
+import { attachBurstDetector } from '@/features/scan/useHardwareBarcodeScanner';
+import type { AttributeDefinition, AttributeValue } from '@/types/api';
+
+afterEach(() => {
+  cleanup();
+});
+
+function typeBurst(el: EventTarget, keys: string[], gap = 10, start = 1000) {
+  keys.forEach((key, i) => {
+    const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    Object.defineProperty(e, 'timeStamp', { value: start + i * gap });
+    el.dispatchEvent(e);
+    if (el instanceof HTMLInputElement && key.length === 1 && !e.defaultPrevented) {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(el, el.value + key);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
+}
+
+describe('QtyInput and MoneyInput scanner safety', () => {
+  it('restores the previous value and commits nothing on a scanner burst', () => {
+    const onQtyCommit = vi.fn();
+    const onMoneyCommit = vi.fn();
+    const onScan = vi.fn();
+    const stop = attachBurstDetector(window, onScan);
+
+    render(
+      <div>
+        <QtyInput aria-label="Quantity" value={2} allowFraction onCommit={onQtyCommit} />
+        <MoneyInput aria-label="Amount" value={150} onCommit={onMoneyCommit} />
+      </div>,
+    );
+
+    const qty = screen.getByLabelText('Quantity') as HTMLInputElement;
+    expect(qty.value).toBe('2');
+    typeBurst(qty, [...'8901234567890', 'Enter']);
+    expect(onScan).toHaveBeenCalledWith('8901234567890');
+    expect(qty.value).toBe('2');
+    expect(onQtyCommit).not.toHaveBeenCalled();
+
+    const money = screen.getByLabelText('Amount') as HTMLInputElement;
+    expect(money.value).toBe('150.00');
+    typeBurst(money, [...'SHP-000042', 'Enter'], 10, 5000);
+    expect(onScan).toHaveBeenCalledWith('SHP-000042');
+    expect(money.value).toBe('150.00');
+    expect(onMoneyCommit).not.toHaveBeenCalled();
+
+    stop();
+  });
+});
+
+describe('Dialog scan isolation and focus management', () => {
+  it('routes scans to the open dialog, closes on Esc, and restores focus to the opener', () => {
+    const pageScan = vi.fn();
+    const dialogScan = vi.fn();
+    const stop = attachBurstDetector(window, (code) => {
+      dispatchScan(code, 'hid');
+    });
+
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      useScanHandler(pageScan, true);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>Open dialog</button>
+          <Dialog open={open} title="Test dialog" onClose={() => setOpen(false)} onScan={dialogScan}>
+            <button type="button" data-autofocus="">Inside button</button>
+          </Dialog>
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    const opener = screen.getByRole('button', { name: 'Open dialog' });
+    opener.focus();
+    fireEvent.click(opener);
+
+    const insideBtn = screen.getByRole('button', { name: 'Inside button' });
+    expect(document.activeElement).toBe(insideBtn);
+
+    typeBurst(insideBtn, [...'2001000000012', 'Enter'], 10, 2000);
+    expect(dialogScan).toHaveBeenCalledWith('2001000000012', 'hid');
+    expect(pageScan).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(insideBtn, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    stop();
+  });
+});
+
+describe('AttributeField', () => {
+  const renderField = (definition: AttributeDefinition, initial?: AttributeValue) => {
+    const onChange = vi.fn();
+    function Wrapper() {
+      const [val, setVal] = useState<AttributeValue | undefined>(initial);
+      return (
+        <AttributeField
+          definition={definition}
+          value={val}
+          onChange={(next) => {
+            onChange(next);
+            setVal(next);
+          }}
+        />
+      );
+    }
+    render(<Wrapper />);
+    return onChange;
+  };
+
+  it('handles TEXT, NUMBER, DATE, SELECT, and BOOLEAN definitions', () => {
+    const onText = renderField({ key: 'brand', label: 'Brand', type: 'TEXT', required: false, options: null });
+    fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'Amul' } });
+    expect(onText).toHaveBeenLastCalledWith('Amul');
+    fireEvent.change(screen.getByLabelText('Brand'), { target: { value: '' } });
+    expect(onText).toHaveBeenLastCalledWith(undefined);
+    cleanup();
+
+    const onNumber = renderField({ key: 'warrantyMonths', label: 'Warranty', type: 'NUMBER', required: false, options: null });
+    fireEvent.change(screen.getByLabelText('Warranty'), { target: { value: '12' } });
+    expect(onNumber).toHaveBeenLastCalledWith(12);
+    fireEvent.change(screen.getByLabelText('Warranty'), { target: { value: 'abc' } });
+    expect(onNumber).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    const onDate = renderField({ key: 'expiryDate', label: 'Expiry', type: 'DATE', required: false, options: null });
+    fireEvent.change(screen.getByLabelText('Expiry'), { target: { value: '2027-06-30' } });
+    expect(onDate).toHaveBeenLastCalledWith('2027-06-30');
+    cleanup();
+
+    const onSelect = renderField({ key: 'gender', label: 'Gender', type: 'SELECT', required: false, options: ['Men', 'Women'] });
+    fireEvent.change(screen.getByLabelText('Gender'), { target: { value: 'Women' } });
+    expect(onSelect).toHaveBeenLastCalledWith('Women');
+    fireEvent.change(screen.getByLabelText('Gender'), { target: { value: '' } });
+    expect(onSelect).toHaveBeenLastCalledWith(undefined);
+    cleanup();
+
+    const onOptBool = renderField({ key: 'serialTracked', label: 'Serial', type: 'BOOLEAN', required: false, options: null });
+    fireEvent.change(screen.getByLabelText('Serial'), { target: { value: 'true' } });
+    expect(onOptBool).toHaveBeenLastCalledWith(true);
+    fireEvent.change(screen.getByLabelText('Serial'), { target: { value: 'false' } });
+    expect(onOptBool).toHaveBeenLastCalledWith(false);
+    fireEvent.change(screen.getByLabelText('Serial'), { target: { value: '' } });
+    expect(onOptBool).toHaveBeenLastCalledWith(undefined);
+    cleanup();
+
+    const onReqBool = renderField({ key: 'fragile', label: 'Fragile', type: 'BOOLEAN', required: true, options: null });
+    fireEvent.click(screen.getByLabelText(/Fragile/));
+    expect(onReqBool).toHaveBeenLastCalledWith(true);
+  });
+});
