@@ -79,7 +79,7 @@ export const router = createBrowserRouter([
     children: [
       {
         path: '/pos',
-        element: <Placeholder title="POS" description="Point-of-sale billing will be built in Task 10." />,
+        lazy: lazyPage(() => import('@/features/pos/PosPage'), 'PosPage'),
       },
       {
         path: '/invoices',
