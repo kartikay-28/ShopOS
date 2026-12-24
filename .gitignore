@@ -7,3 +7,7 @@ dist/
 *.log
 
 docs/
+
+.agents/
+.skills*
+skills-lock.json
