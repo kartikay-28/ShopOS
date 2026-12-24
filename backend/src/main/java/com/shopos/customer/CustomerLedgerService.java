@@ -31,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CustomerLedgerService {
     public record LedgerResult(LedgerEntryResponse entry, boolean replayed) {}
 
-    private record LockedCustomer(BigDecimal udhaarBalance, BigDecimal creditLimit) {}
+    private record LockedCustomer(BigDecimal udhaarBalance, BigDecimal creditLimit, boolean isActive) {}
 
     private final CustomerRepository customers;
     private final CustomerLedgerEntryRepository entries;
@@ -94,7 +94,10 @@ public class CustomerLedgerService {
     @Transactional(propagation = Propagation.MANDATORY)
     public BigDecimal increaseForSale(UUID customerId, BigDecimal amount) {
         UUID shopId = TenantContext.shopId();
-        LockedCustomer locked = lockCustomer(shopId, customerId, true);
+        LockedCustomer locked = lockCustomer(shopId, customerId);
+        if (!locked.isActive()) {
+            throw ApiException.notFound("Customer");
+        }
         BigDecimal next = locked.udhaarBalance().add(amount);
         if (locked.creditLimit() != null && next.compareTo(locked.creditLimit()) > 0) {
             throw new ApiException(ErrorCode.CREDIT_LIMIT_EXCEEDED, "Credit limit exceeded",
@@ -127,7 +130,7 @@ public class CustomerLedgerService {
             return;
         }
         CurrentUser me = TenantContext.require();
-        LockedCustomer locked = lockCustomer(me.shopId(), customerId, false);
+        LockedCustomer locked = lockCustomer(me.shopId(), customerId);
         if (refundAmount.compareTo(locked.udhaarBalance()) > 0) {
             throw new ApiException(ErrorCode.UDHAAR_REFUND_EXCEEDS_BALANCE,
                     "Udhaar refund exceeds customer balance");
@@ -156,7 +159,7 @@ public class CustomerLedgerService {
             throw ApiException.invalid("paymentMode", "Must be CASH, UPI or CARD");
         }
         CurrentUser me = TenantContext.require();
-        LockedCustomer locked = lockCustomer(me.shopId(), customerId, true);
+        LockedCustomer locked = lockCustomer(me.shopId(), customerId);
 
         String requestHash = hasher.hash(Map.of("customerId", customerId, "body", request));
         var existing = entries.findByShopIdAndIdempotencyKey(me.shopId(), request.idempotencyKey());
@@ -169,6 +172,9 @@ public class CustomerLedgerService {
             return new LedgerResult(toResponse(row, null, loadUserName(me.shopId(), row.getCreatedBy())), true);
         }
 
+        if (!locked.isActive()) {
+            throw ApiException.notFound("Customer");
+        }
         if (request.amount().compareTo(locked.udhaarBalance()) > 0) {
             throw new ApiException(ErrorCode.PAYMENT_EXCEEDS_BALANCE,
                     "Payment exceeds customer udhaar balance");
@@ -201,7 +207,7 @@ public class CustomerLedgerService {
             throw ApiException.invalid("entryType", "Must be OPENING_BALANCE or ADJUSTMENT");
         }
         CurrentUser me = TenantContext.require();
-        LockedCustomer locked = lockCustomer(me.shopId(), customerId, true);
+        LockedCustomer locked = lockCustomer(me.shopId(), customerId);
 
         String requestHash = hasher.hash(Map.of("customerId", customerId, "body", request));
         var existing = entries.findByShopIdAndIdempotencyKey(me.shopId(), request.idempotencyKey());
@@ -214,6 +220,9 @@ public class CustomerLedgerService {
             return new LedgerResult(toResponse(row, null, loadUserName(me.shopId(), row.getCreatedBy())), true);
         }
 
+        if (!locked.isActive()) {
+            throw ApiException.notFound("Customer");
+        }
         if (request.entryType() == LedgerEntryType.OPENING_BALANCE) {
             if (request.amount().signum() <= 0) {
                 throw ApiException.invalid("amount", "Opening balance must be positive");
@@ -248,24 +257,19 @@ public class CustomerLedgerService {
         return new LedgerResult(toResponse(e, null, loadUserName(me.shopId(), me.userId())), false);
     }
 
-    private LockedCustomer lockCustomer(UUID shopId, UUID customerId, boolean requireActive) {
-        String sql = requireActive
-                ? """
-                  SELECT udhaar_balance, credit_limit FROM customers
-                  WHERE id = :id AND shop_id = :shopId AND is_active
-                  FOR NO KEY UPDATE
-                  """
-                : """
-                  SELECT udhaar_balance, credit_limit FROM customers
-                  WHERE id = :id AND shop_id = :shopId
-                  FOR NO KEY UPDATE
-                  """;
-        return jdbc.sql(sql)
+    private LockedCustomer lockCustomer(UUID shopId, UUID customerId) {
+        return jdbc.sql("""
+                        SELECT udhaar_balance, credit_limit, is_active
+                        FROM customers
+                        WHERE id = :id AND shop_id = :shopId
+                        FOR NO KEY UPDATE
+                        """)
                 .param("id", customerId)
                 .param("shopId", shopId)
                 .query((rs, n) -> new LockedCustomer(
                         rs.getBigDecimal("udhaar_balance"),
-                        rs.getBigDecimal("credit_limit")))
+                        rs.getBigDecimal("credit_limit"),
+                        rs.getBoolean("is_active")))
                 .optional()
                 .orElseThrow(() -> ApiException.notFound("Customer"));
     }

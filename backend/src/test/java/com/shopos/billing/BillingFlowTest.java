@@ -2,6 +2,7 @@ package com.shopos.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -15,9 +16,13 @@ import com.shopos.billing.dto.CartItemRequest;
 import com.shopos.billing.dto.InvoiceCreateRequest;
 import com.shopos.billing.dto.PaymentDetails;
 import com.shopos.billing.dto.PaymentSplit;
+import com.shopos.common.error.ApiException;
+import com.shopos.common.error.ErrorCode;
 import com.shopos.common.model.PaymentMode;
 import com.shopos.common.security.JwtService;
 import com.shopos.common.security.TenantContext;
+import com.shopos.shop.ShopRepository;
+import com.shopos.shop.dto.ShopConfig;
 import com.shopos.support.IntegrationTest;
 import com.shopos.support.TestFixtures;
 import java.math.BigDecimal;
@@ -42,6 +47,10 @@ class BillingFlowTest extends IntegrationTest {
     @Autowired
     BillingService billing;
     @Autowired
+    SerialRegistry serialRegistry;
+    @Autowired
+    ShopRepository shops;
+    @Autowired
     JwtService jwt;
     @Autowired
     JdbcClient jdbc;
@@ -53,7 +62,7 @@ class BillingFlowTest extends IntegrationTest {
                 tenant.owner().userId(), tenant.owner().shopId(), tenant.owner().role(), 0, false).token();
         String cashierBearer = "Bearer " + tenant.cashierToken();
 
-        UUID itemA = fixtures.product(tenant, "Soap", "100.00", "5");
+        UUID itemA = fixtures.product(tenant, "Soap", "100.00", "10");
         UUID itemB = fixtures.product(tenant, "Oil", "200.00", "1");
 
         // Create customer with credit limit 500
@@ -79,6 +88,18 @@ class BillingFlowTest extends IntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("DISCOUNT_LIMIT_EXCEEDED"));
 
+        // Oversized line discount reports items[0].lineDiscountAmount field error -> 400
+        mvc.perform(post("/api/v1/invoices/preview")
+                        .header(HttpHeaders.AUTHORIZATION, ownerBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"items":[{"productId":"%s","quantity":1,"lineDiscountAmount":150,"serialNumbers":[]}],
+                                 "billDiscount":null,"customerId":null}
+                                """.formatted(itemA)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].field").value("items[0].lineDiscountAmount"));
+
         // Rollback on second line out of stock leaves itemA stock and invoice sequence untouched
         mvc.perform(post("/api/v1/invoices")
                         .header(HttpHeaders.AUTHORIZATION, cashierBearer)
@@ -97,7 +118,7 @@ class BillingFlowTest extends IntegrationTest {
                 .andExpect(jsonPath("$.code").value("INSUFFICIENT_STOCK"));
 
         assertThat(jdbc.sql("SELECT stock_qty FROM products WHERE id = :id")
-                .param("id", itemA).query(BigDecimal.class).single()).isEqualByComparingTo("5");
+                .param("id", itemA).query(BigDecimal.class).single()).isEqualByComparingTo("10");
         assertThat(jdbc.sql("SELECT next_invoice_seq FROM shops WHERE id = :id")
                 .param("id", tenant.owner().shopId()).query(Integer.class).single()).isEqualTo(1);
 
@@ -142,6 +163,9 @@ class BillingFlowTest extends IntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CREDIT_LIMIT_EXCEEDED"));
 
+        assertThat(jdbc.sql("SELECT stock_qty FROM products WHERE id = :id")
+                .param("id", itemA).query(BigDecimal.class).single()).isEqualByComparingTo("7");
+
         // Idempotent replay: 201 then 200, stock deducted once, key reuse with different body -> 409
         UUID replayKey = UUID.randomUUID();
         String replayBody = """
@@ -172,7 +196,7 @@ class BillingFlowTest extends IntegrationTest {
                 .andExpect(jsonPath("$.id").value(invoiceId.toString()));
 
         assertThat(jdbc.sql("SELECT stock_qty FROM products WHERE id = :id")
-                .param("id", itemA).query(BigDecimal.class).single()).isEqualByComparingTo("0");
+                .param("id", itemA).query(BigDecimal.class).single()).isEqualByComparingTo("5");
 
         // Reusing same key with different payload -> 409 IDEMPOTENCY_KEY_REUSED
         mvc.perform(post("/api/v1/invoices")
@@ -189,14 +213,36 @@ class BillingFlowTest extends IntegrationTest {
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
 
         // Pay off customer's 300.00 udhaar, then UDHAAR return fails with UDHAAR_REFUND_EXCEEDED_BALANCE
+        UUID paymentKey = UUID.randomUUID();
+        String paymentBody = """
+                {"idempotencyKey":"%s","amount":300.00,"paymentMode":"CASH","note":null}
+                """.formatted(paymentKey);
+        mvc.perform(post("/api/v1/customers/{id}/payments", customerId)
+                        .header(HttpHeaders.AUTHORIZATION, cashierBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paymentBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.balanceAfter").value(0));
+
+        // Deactivate customer with 0 balance, then replay payment -> 200; new payment key -> 404
+        mvc.perform(delete("/api/v1/customers/{id}", customerId)
+                        .header(HttpHeaders.AUTHORIZATION, ownerBearer))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(post("/api/v1/customers/{id}/payments", customerId)
+                        .header(HttpHeaders.AUTHORIZATION, cashierBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paymentBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balanceAfter").value(0));
+
         mvc.perform(post("/api/v1/customers/{id}/payments", customerId)
                         .header(HttpHeaders.AUTHORIZATION, cashierBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"idempotencyKey":"%s","amount":300.00,"paymentMode":"CASH","note":null}
+                                {"idempotencyKey":"%s","amount":10.00,"paymentMode":"CASH","note":null}
                                 """.formatted(UUID.randomUUID())))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.balanceAfter").value(0));
+                .andExpect(status().isNotFound());
 
         mvc.perform(post("/api/v1/invoices/{id}/returns", invoiceId)
                         .header(HttpHeaders.AUTHORIZATION, ownerBearer)
@@ -252,6 +298,23 @@ class BillingFlowTest extends IntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         UUID phoneId = UUID.fromString(mapper.readTree(prodJson).get("id").asText());
+
+        // Fractional qty on a serial-tracked item fails validation cleanly (400)
+        ShopConfig electronicsConfig = shops.findById(tenant.owner().shopId()).orElseThrow().getConfigJson();
+        var prodEntity = new com.shopos.catalog.Product();
+        prodEntity.setId(phoneId);
+        prodEntity.setName("Phone 5G");
+        prodEntity.setAttributesJson(java.util.Map.of("serialTracked", true));
+        assertThatThrownBy(() -> serialRegistry.validate(
+                electronicsConfig,
+                List.of(prodEntity),
+                List.of(new CartItemRequest(phoneId, new BigDecimal("1.500"), BigDecimal.ZERO, List.of("SN-X")))))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException apiEx = (ApiException) ex;
+                    assertThat(apiEx.code()).isEqualTo(ErrorCode.VALIDATION_FAILED);
+                    assertThat(apiEx.properties().get("errors").toString()).contains("items[0].quantity");
+                });
 
         // Sell SN-100
         String invJson = mvc.perform(post("/api/v1/invoices")

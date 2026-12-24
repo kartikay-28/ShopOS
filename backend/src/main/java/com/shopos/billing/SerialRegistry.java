@@ -34,6 +34,10 @@ public class SerialRegistry {
                     && Boolean.TRUE.equals(product.getAttributesJson().get("serialTracked"));
 
             if (productTracked) {
+                if (req.quantity().stripTrailingZeros().scale() > 0) {
+                    throw ApiException.invalid("items[" + i + "].quantity",
+                            "Serial-tracked items require a whole quantity");
+                }
                 int expected = req.quantity().intValueExact();
                 if (req.serialNumbers().size() != expected) {
                     throw ApiException.invalid("items[" + i + "].serialNumbers",

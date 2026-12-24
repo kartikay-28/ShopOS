@@ -249,6 +249,12 @@ public class BillingService {
                 throw ApiException.invalid("items[" + i + "].quantity",
                         "Whole number quantity required for " + p.getName());
             }
+            BigDecimal lineGross = Money.round2(p.getSellingPrice().multiply(req.quantity()));
+            BigDecimal lineDiscount = Money.round2(req.lineDiscountAmount());
+            if (lineDiscount.compareTo(lineGross) > 0) {
+                throw ApiException.invalid("items[" + i + "].lineDiscountAmount",
+                        "Line discount exceeds line amount");
+            }
             orderedProducts.add(p);
             lineInputs.add(new InvoiceCalculator.LineInput(
                     i + 1, p.getSellingPrice(), req.quantity(),

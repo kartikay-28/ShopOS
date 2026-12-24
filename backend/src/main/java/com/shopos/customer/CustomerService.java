@@ -10,6 +10,7 @@ import com.shopos.common.web.PageResponse;
 import com.shopos.customer.dto.CustomerRequest;
 import com.shopos.customer.dto.CustomerResponse;
 import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Locale;
@@ -18,17 +19,20 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CustomerService {
     private final CustomerRepository repo;
+    private final JdbcClient jdbc;
     private final EntityManager em;
     private final Clock clock;
 
-    public CustomerService(CustomerRepository repo, EntityManager em, Clock clock) {
+    public CustomerService(CustomerRepository repo, JdbcClient jdbc, EntityManager em, Clock clock) {
         this.repo = repo;
+        this.jdbc = jdbc;
         this.em = em;
         this.clock = clock;
     }
@@ -107,15 +111,29 @@ public class CustomerService {
     @Transactional
     public void deactivate(UUID id) {
         UUID shopId = TenantContext.shopId();
-        Customer c = repo.findByIdAndShopIdAndIsActiveTrue(id, shopId)
+        BigDecimal balance = jdbc.sql("""
+                        SELECT udhaar_balance
+                        FROM customers
+                        WHERE id = :id AND shop_id = :shopId AND is_active
+                        FOR NO KEY UPDATE
+                        """)
+                .param("id", id)
+                .param("shopId", shopId)
+                .query(BigDecimal.class)
+                .optional()
                 .orElseThrow(() -> ApiException.notFound("Customer"));
-        if (c.getUdhaarBalance().signum() > 0) {
+        if (balance.signum() > 0) {
             throw new ApiException(ErrorCode.CUSTOMER_HAS_BALANCE,
                     "Customer with an outstanding udhaar balance cannot be deactivated");
         }
-        c.setActive(false);
-        c.setUpdatedAt(clock.instant());
-        repo.flush();
+        jdbc.sql("""
+                        UPDATE customers
+                        SET is_active = FALSE
+                        WHERE id = :id AND shop_id = :shopId
+                        """)
+                .param("id", id)
+                .param("shopId", shopId)
+                .update();
     }
 
     @Transactional(readOnly = true)
