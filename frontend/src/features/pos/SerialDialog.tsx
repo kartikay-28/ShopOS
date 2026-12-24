@@ -74,6 +74,10 @@ export function SerialDialog({ line, product, soldSerials, onClose, onSave }: Se
       setError('Duplicate serial numbers are not allowed.');
       return;
     }
+    if (cleaned.some((v) => soldSerials.has(v))) {
+      setError('Replace any serial number already sold before continuing.');
+      return;
+    }
     onSave(line.productId, cleaned);
     onClose();
   };

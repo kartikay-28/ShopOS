@@ -54,6 +54,9 @@ export function PosPage() {
   const [discountDraft, setDiscountDraft] = useState(() =>
     cartState.billDiscount ? String(cartState.billDiscount.value) : '',
   );
+  const [billDiscountType, setBillDiscountType] = useState<'AMOUNT' | 'PERCENT'>(() =>
+    cartState.billDiscount?.type ?? 'AMOUNT',
+  );
 
   const catalogQuery = useCatalog(session?.shop.id ?? '', session?.user.id ?? '');
   const catalog = catalogQuery.data;
@@ -72,9 +75,13 @@ export function PosPage() {
       .catch(() => setCustomer(null));
   }, [cartState.customerId, customer?.id]);
 
-  // Keep bill discount draft aligned when cart clears.
+  // Keep bill discount draft aligned when cart clears or loads from another tab.
   useEffect(() => {
-    if (!cartState.billDiscount) setDiscountDraft('');
+    if (!cartState.billDiscount) {
+      setDiscountDraft('');
+    } else {
+      setBillDiscountType(cartState.billDiscount.type);
+    }
   }, [cartState.billDiscount]);
 
   const focusSearch = useCallback(() => {
@@ -442,7 +449,7 @@ export function PosPage() {
                         const n = Number(raw);
                         if (Number.isFinite(n) && n >= 0) {
                           cart.setBillDiscount({
-                            type: cartState.billDiscount?.type ?? 'AMOUNT',
+                            type: billDiscountType,
                             value: n,
                           });
                         }
@@ -451,9 +458,10 @@ export function PosPage() {
                     />
                     <select
                       aria-label="Discount type"
-                      value={cartState.billDiscount?.type ?? 'AMOUNT'}
+                      value={billDiscountType}
                       onChange={(e) => {
                         const type = e.target.value as 'AMOUNT' | 'PERCENT';
+                        setBillDiscountType(type);
                         if (cartState.billDiscount) {
                           cart.setBillDiscount({ type, value: cartState.billDiscount.value });
                         }
@@ -553,6 +561,7 @@ export function PosPage() {
         line={editingLine}
         product={editingLine ? catalog?.byId.get(editingLine.productId) : undefined}
         allowFractionalQty={shop.configJson.features.allowFractionalQty}
+        trackSerialNumbers={shop.configJson.features.trackSerialNumbers}
         onClose={() => setEditingLine(null)}
         onApply={(id, qty, disc) => cart.setLine(id, { quantity: qty, lineDiscountAmount: disc })}
         onRemove={(id) => cart.remove(id)}

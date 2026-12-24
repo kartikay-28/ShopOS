@@ -40,6 +40,16 @@ export function CustomerListPage() {
     queryFn: () => customerApi.list({ q: q.trim() || undefined, page, size: 25 }),
   });
 
+  const openCreateDialog = () => {
+    setName('');
+    setPhone('');
+    setGstin('');
+    setAddressLine('');
+    setCreditLimit(null);
+    setError(null);
+    setAddOpen(true);
+  };
+
   const handleCreate = async () => {
     if (!name.trim()) return setError('Enter customer name.');
     if (phone.trim() && !/^[6-9]\d{9}$/.test(phone.trim())) {
@@ -105,15 +115,7 @@ export function CustomerListPage() {
         <Button
           variant="primary"
           icon={<UserPlus className="size-4" aria-hidden="true" />}
-          onClick={() => {
-            setName('');
-            setPhone('');
-            setGstin('');
-            setAddressLine('');
-            setCreditLimit(null);
-            setError(null);
-            setAddOpen(true);
-          }}
+          onClick={openCreateDialog}
         >
           Add customer
         </Button>
@@ -141,7 +143,7 @@ export function CustomerListPage() {
             <EmptyState
               icon={<Users className="size-8" aria-hidden="true" />}
               title="No customers yet"
-              action={<Button variant="primary" onClick={() => setAddOpen(true)}>Add customer</Button>}
+              action={<Button variant="primary" onClick={openCreateDialog}>Add customer</Button>}
             />
           }
           renderCard={(c) => (
@@ -181,7 +183,7 @@ export function CustomerListPage() {
       >
         <div className="space-y-4">
           <Field label="Name" required>
-            {(a) => <input {...a} data-autofocus="" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} className="control" />}
+            {(a) => <input {...a} data-autofocus="" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} className="control" />}
           </Field>
           <Field label="Phone">
             {(a) => (
@@ -200,7 +202,7 @@ export function CustomerListPage() {
             {(a) => <input {...a} maxLength={15} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} className="control font-mono uppercase" />}
           </Field>
           <Field label="Address (optional)">
-            {(a) => <input {...a} value={addressLine} onChange={(e) => setAddressLine(e.target.value)} className="control" />}
+            {(a) => <input {...a} maxLength={250} value={addressLine} onChange={(e) => setAddressLine(e.target.value)} className="control" />}
           </Field>
           {canSetCreditLimit && (
             <Field label="Credit limit (optional)" hint="Leave blank for no limit.">

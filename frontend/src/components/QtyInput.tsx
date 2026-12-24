@@ -45,6 +45,7 @@ export function QtyInput({
   const [draft, setDraft] = useState(() => formatQtyValue(value));
 
   useEffect(() => {
+    if (document.activeElement === inputRef.current) return;
     setDraft(formatQtyValue(value));
   }, [value]);
 

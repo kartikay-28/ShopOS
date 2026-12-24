@@ -7,11 +7,13 @@ import { QtyInput } from '@/components/QtyInput';
 import type { CartLine } from '@/features/cart/cartStore';
 import type { ProductResponse } from '@/types/api';
 import { FRACTIONAL_UNITS } from '@/types/enums';
+import { needsSerials } from './CartTable';
 
 export interface LineEditorProps {
   line: CartLine | null;
   product: ProductResponse | undefined;
   allowFractionalQty: boolean;
+  trackSerialNumbers: boolean;
   onClose: () => void;
   onApply: (productId: string, quantity: number, lineDiscountAmount: number) => void;
   onRemove: (productId: string) => void;
@@ -21,6 +23,7 @@ export function LineEditor({
   line,
   product,
   allowFractionalQty,
+  trackSerialNumbers,
   onClose,
   onApply,
   onRemove,
@@ -36,14 +39,19 @@ export function LineEditor({
     setError(null);
   }, [line]);
 
+  const serialRequired = needsSerials(product, trackSerialNumbers);
   const allowFraction = Boolean(
-    allowFractionalQty && product && FRACTIONAL_UNITS.has(product.unit),
+    !serialRequired && allowFractionalQty && product && FRACTIONAL_UNITS.has(product.unit),
   );
 
   const handleApply = () => {
     if (!line) return;
     if (qty === null || qty <= 0) {
       setError('Quantity must be greater than zero.');
+      return;
+    }
+    if (serialRequired && !Number.isInteger(qty)) {
+      setError('Serial-tracked items require a whole-number quantity.');
       return;
     }
     const disc = discount ?? 0;

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { CircleAlert } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoiceApi } from '@/api/endpoints';
 import { isApiError } from '@/api/errors';
 import { messageFor } from '@/api/messages';
@@ -78,7 +78,15 @@ export function CheckoutDialog({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const onCloseRef = useRef(onClose);
+  const onCatalogMissingRef = useRef(onCatalogMissing);
+  const wasOpenRef = useRef(false);
+  const previewSeqRef = useRef(0);
+  onCloseRef.current = onClose;
+  onCatalogMissingRef.current = onCatalogMissing;
+
   const fetchPreview = useCallback(async () => {
+    const seq = ++previewSeqRef.current;
     setPreviewLoading(true);
     setPreviewError(null);
     try {
@@ -87,24 +95,32 @@ export function CheckoutDialog({
         billDiscount,
         customerId: customer?.id ?? null,
       });
+      if (seq !== previewSeqRef.current) return null;
       setPreview(res);
       return res;
     } catch (err) {
+      if (seq !== previewSeqRef.current) return null;
       if (isApiError(err, 'NOT_FOUND')) {
         await reloadCatalog(queryClient);
-        onCatalogMissing();
-        onClose();
+        onCatalogMissingRef.current();
+        onCloseRef.current();
         return null;
       }
       setPreviewError(messageFor(err));
       return null;
     } finally {
-      setPreviewLoading(false);
+      if (seq === previewSeqRef.current) setPreviewLoading(false);
     }
-  }, [lines, billDiscount, customer?.id, queryClient, onCatalogMissing, onClose]);
+  }, [lines, billDiscount, customer?.id, queryClient]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      previewSeqRef.current += 1;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     setTab('CASH');
     setCashTendered(null);
     setUpiRef('');
@@ -162,8 +178,7 @@ export function CheckoutDialog({
     if (remainingPaise !== 0) return false;
     if ((splitAmounts.CREDIT ?? 0) > 0 && !customer) return false;
     if ((splitAmounts.UPI ?? 0) > 0 && !upiReceived) return false;
-    if (cashTendered !== null) {
-      if ((splitAmounts.CASH ?? 0) <= 0) return false;
+    if ((splitAmounts.CASH ?? 0) > 0 && cashTendered !== null) {
       if (toPaise(cashTendered) < toPaise(splitAmounts.CASH ?? 0)) return false;
     }
     return true;
@@ -343,6 +358,8 @@ export function CheckoutDialog({
                     onClick={() => {
                       setTab(t.key);
                       setSubmitError(null);
+                      if (t.key !== 'CASH' && t.key !== 'SPLIT') setCashTendered(null);
+                      if (t.key === 'SPLIT' && (splitAmounts.CASH ?? 0) <= 0) setCashTendered(null);
                     }}
                     className={`min-h-11 flex-1 rounded-control border px-3 text-sm font-semibold whitespace-nowrap ${
                       tab === t.key
@@ -442,8 +459,14 @@ export function CheckoutDialog({
                         <MoneyInput
                           {...a}
                           value={splitAmounts.CASH}
-                          onCommit={(v) => setSplitAmounts((p) => ({ ...p, CASH: v }))}
-                          onDraft={(v) => setSplitAmounts((p) => ({ ...p, CASH: v }))}
+                          onCommit={(v) => {
+                            setSplitAmounts((p) => ({ ...p, CASH: v }));
+                            if (!v || v <= 0) setCashTendered(null);
+                          }}
+                          onDraft={(v) => {
+                            setSplitAmounts((p) => ({ ...p, CASH: v }));
+                            if (!v || v <= 0) setCashTendered(null);
+                          }}
                         />
                       )}
                     </Field>

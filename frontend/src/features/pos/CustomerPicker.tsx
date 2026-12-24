@@ -160,7 +160,7 @@ export function CustomerPicker({ open, canSetCreditLimit, onClose, onPick }: Cus
       ) : (
         <div className="space-y-4">
           <Field label="Name" required>
-            {(a) => <input {...a} data-autofocus="" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} className="control" />}
+            {(a) => <input {...a} data-autofocus="" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} className="control" />}
           </Field>
           <Field label="Mobile number (optional)">
             {(a) => (

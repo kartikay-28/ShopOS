@@ -281,7 +281,7 @@ export function CustomerDetailPage() {
           >
             <div className="space-y-4">
               <Field label="Name" required>
-                {(a) => <input {...a} data-autofocus="" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} className="control" />}
+                {(a) => <input {...a} data-autofocus="" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} className="control" />}
               </Field>
               <Field label="Phone">
                 {(a) => (
@@ -300,7 +300,7 @@ export function CustomerDetailPage() {
                 {(a) => <input {...a} maxLength={15} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} className="control font-mono uppercase" />}
               </Field>
               <Field label="Address (optional)">
-                {(a) => <input {...a} value={addressLine} onChange={(e) => setAddressLine(e.target.value)} className="control" />}
+                {(a) => <input {...a} maxLength={250} value={addressLine} onChange={(e) => setAddressLine(e.target.value)} className="control" />}
               </Field>
               <Field label="Credit limit (optional)">
                 {(a) => <MoneyInput {...a} value={creditLimit} onCommit={setCreditLimit} onDraft={setCreditLimit} />}
