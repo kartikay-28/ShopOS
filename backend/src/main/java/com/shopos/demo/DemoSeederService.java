@@ -15,6 +15,7 @@ import com.shopos.catalog.Product;
 import com.shopos.catalog.ProductRepository;
 import com.shopos.catalog.ProductImportService;
 import com.shopos.catalog.dto.ProductImportRequest;
+import com.shopos.catalog.dto.ProductImportResponse;
 import com.shopos.catalog.dto.ProductImportRow;
 import com.shopos.common.config.ShopOsProperties;
 import com.shopos.common.error.ApiException;
@@ -214,8 +215,10 @@ public class DemoSeederService {
 
     private void populate(Shop shop) {
         DemoMeta meta = META.get(shop.getShopType());
-        User owner = users.findByShopIdAndRole(shop.getId(), Role.OWNER).getFirst();
-        User cashier = users.findByShopIdAndRole(shop.getId(), Role.CASHIER).getFirst();
+        User owner = users.findByShopIdAndRole(shop.getId(), Role.OWNER).stream().findFirst()
+                .orElseThrow(() -> new IllegalStateException("Demo shop missing OWNER user: " + shop.getId()));
+        User cashier = users.findByShopIdAndRole(shop.getId(), Role.CASHIER).stream().findFirst()
+                .orElseThrow(() -> new IllegalStateException("Demo shop missing CASHIER user: " + shop.getId()));
         var ownerCtx = new CurrentUser(owner.getId(), shop.getId(), Role.OWNER, true);
         var cashierCtx = new CurrentUser(cashier.getId(), shop.getId(), Role.CASHIER, true);
 
@@ -237,7 +240,12 @@ public class DemoSeederService {
             }
 
             List<ProductImportRow> rows = catalog.rowsFor(shop.getShopType());
-            importer.importRows(new ProductImportRequest(false, rows), sevenDaysAgo);
+            ProductImportResponse importResult = importer.importRows(
+                    new ProductImportRequest(false, rows), sevenDaysAgo);
+            if (!importResult.errors().isEmpty()) {
+                throw new IllegalStateException("Demo catalog import failed for "
+                        + shop.getShopType() + ": " + importResult.errors());
+            }
 
             Map<String, Product> byName = products.findByShopIdAndIsActiveTrueOrderByName(shop.getId())
                     .stream().collect(Collectors.toMap(Product::getName, Function.identity()));
