@@ -1,0 +1,12 @@
+spring:
+  flyway:
+    url: ${FLYWAY_URL}
+    user: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+  main:
+    banner-mode: "off"
+logging:
+  level:
+    root: WARN
+    com.shopos: INFO
+    org.flywaydb: INFO
