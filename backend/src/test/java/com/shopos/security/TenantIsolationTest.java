@@ -2,6 +2,7 @@ package com.shopos.security;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -12,6 +13,7 @@ import com.shopos.common.model.Role;
 import com.shopos.common.security.JwtService;
 import com.shopos.common.security.TenantContext;
 import com.shopos.support.IntegrationTest;
+import com.shopos.support.TestFixtures;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -37,6 +39,8 @@ class TenantIsolationTest extends IntegrationTest {
     JwtService jwt;
     @Autowired
     ShopOsProperties props;
+    @Autowired
+    TestFixtures fixtures;
 
     @Test
     void enforcesAuthenticationAndClearsTenantContext() throws Exception {
@@ -86,6 +90,41 @@ class TenantIsolationTest extends IntegrationTest {
         String mismatchedShopToken = jwt.issue(activeUser, shopB, Role.CASHIER, 2, false).token();
         performAndAssertUnauthorized(
                 get(MISSING_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + mismatchedShopToken));
+    }
+
+    @Test
+    void anotherShopCannotSeeOrSellMyProduct() throws Exception {
+        var a = fixtures.tenant("9500000002");
+        var b = fixtures.tenant("9500000003");
+        UUID productOfA = fixtures.product(a, "Private to A", "50.00", "5");
+        String bearer = "Bearer " + b.cashierToken();
+
+        mvc.perform(get("/api/v1/products/{id}", productOfA).header("Authorization", bearer))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/products/catalog").header("Authorization", bearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.products").isEmpty());
+        mvc.perform(post("/api/v1/invoices").header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"idempotencyKey":"%s","expectedGrandTotal":50.00,"customerId":null,
+                                 "items":[{"productId":"%s","quantity":1,"lineDiscountAmount":0,"serialNumbers":[]}],
+                                 "billDiscount":null,
+                                 "paymentDetails":{"splits":[{"mode":"CASH","amount":50.00,"reference":null}],
+                                                   "cashTendered":null,"changeReturned":null}}
+                                """.formatted(UUID.randomUUID(), productOfA)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shopIdInAPayloadIsRejected() throws Exception {
+        var a = fixtures.tenant("9500000004");
+        mvc.perform(post("/api/v1/customers").header("Authorization", "Bearer " + a.cashierToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"X","phone":null,"gstin":null,"addressLine":null,"creditLimit":null,
+                                 "shopId":"%s"}""".formatted(UUID.randomUUID())))
+                .andExpect(status().isBadRequest());
     }
 
     private void performAndAssertUnauthorized(MockHttpServletRequestBuilder request) throws Exception {
