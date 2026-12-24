@@ -20,8 +20,17 @@ jobs:
       - name: Run unit & Testcontainers Postgres integration tests
         working-directory: backend
         run: mvn -B test
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
       - name: Verify production Dockerfile builds
-        run: docker build -t shopos-backend ./backend
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend
+          push: false
+          load: true
+          tags: shopos-backend:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
   frontend:
     runs-on: ubuntu-latest

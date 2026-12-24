@@ -1,7 +1,7 @@
 FROM maven:3.9-eclipse-temurin-21-alpine AS build
 WORKDIR /src
 COPY pom.xml .
-RUN mvn -q -B dependency:go-offline
+RUN mvn -q -B -Dmaven.artifact.threads=2 -Daether.connector.basic.threads=2 -Daether.connector.http.retryHandler.count=5 dependency:go-offline
 COPY src ./src
 RUN mvn -q -B package -DskipTests
 
