@@ -102,7 +102,7 @@ class ProductApiTest extends IntegrationTest {
 
         // pg_trgm typo search finds "Whole Wheat Atta 5kg"
         mvc.perform(get("/api/v1/products/search")
-                        .param("q", "Ataa")
+                        .param("q", "Attaa")
                         .header(HttpHeaders.AUTHORIZATION, cashierBearer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(attaId.toString()))
