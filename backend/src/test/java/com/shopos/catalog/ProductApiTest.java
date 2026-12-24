@@ -53,7 +53,7 @@ class ProductApiTest extends IntegrationTest {
                                  "stockQty":40,"lowStockThreshold":8,"attributesJson":{"brand":"Demo"}}
                                 """))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.barcode").value("2001000000012"))
+                .andExpect(jsonPath("$.barcode").value("200100000012"))
                 .andExpect(jsonPath("$.barcodeSource").value("MANUFACTURER"))
                 .andExpect(jsonPath("$.costPrice").value(230.00))
                 .andExpect(jsonPath("$.isActive").value(true))
@@ -78,7 +78,7 @@ class ProductApiTest extends IntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, ownerBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name":"Other Atta","sku":"ATTA-OTHER","barcode":"2001000000012",
+                                {"name":"Other Atta","sku":"ATTA-OTHER","barcode":"200100000012",
                                  "category":"Staples","unit":"PAC","hsnCode":"1101","sellingPrice":265.00,
                                  "mrp":280.00,"costPrice":230.00,"taxRate":5.00,"taxInclusive":true,
                                  "stockQty":5,"lowStockThreshold":2,"attributesJson":{}}
@@ -125,7 +125,7 @@ class ProductApiTest extends IntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, ownerBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name":"Whole Wheat Atta 5kg","sku":"ATTA-5","barcode":"2001000000012",
+                                {"name":"Whole Wheat Atta 5kg","sku":"ATTA-5","barcode":"200100000012",
                                  "category":"Staples","unit":"PAC","hsnCode":"1101","sellingPrice":265.00,
                                  "mrp":280.00,"costPrice":230.00,"taxRate":5.00,"taxInclusive":true,
                                  "stockQty":99,"lowStockThreshold":8,"attributesJson":{}}

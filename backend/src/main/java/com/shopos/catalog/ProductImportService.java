@@ -203,7 +203,6 @@ public class ProductImportService {
         return new ProductImportResponse(false, request.rows().size(), validRows, prepared.size(), List.of());
     }
 
-    @SuppressWarnings("unchecked")
     private static RowError extractAttributeError(int rowNumber, ApiException e) {
         Object errs = e.properties().get("errors");
         if (errs instanceof List<?> list && !list.isEmpty() && list.getFirst() instanceof Map<?, ?> m) {
