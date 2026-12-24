@@ -1,0 +1,22 @@
+.print-root { display: none; }
+
+@media print {
+  body:has(> .print-root) > :not(.print-root) { display: none !important; }
+  .print-root { display: block; color: #000; background: #fff; }
+
+  .label-page { display: grid; grid-template-columns: repeat(3, 70mm); grid-auto-rows: 37mm;
+                width: 210mm; padding-top: 0.5mm; break-after: page; }
+  .label-page:last-child { break-after: auto; }
+  .label { box-sizing: border-box; display: flex; flex-direction: column; justify-content: center;
+           overflow: hidden; padding: 2mm 4mm; font-family: system-ui, sans-serif; line-height: 1.2; }
+  .label-shop { font-size: 7pt; }
+  .label-name { font-size: 9pt; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .label-meta { display: flex; justify-content: space-between; font-size: 9pt; }
+  .label-bars { width: 100%; height: 11mm; }
+  .label-code { font-size: 7pt; text-align: center; font-family: ui-monospace, monospace; }
+
+  .labels-SINGLE_50X25 .label { width: 50mm; height: 25mm; padding: 1mm 2mm; break-after: page; }
+  .labels-SINGLE_50X25 .label-shop { display: none; }
+  .labels-SINGLE_50X25 .label-name, .labels-SINGLE_50X25 .label-meta { font-size: 7pt; }
+  .labels-SINGLE_50X25 .label-bars { height: 9mm; }
+}

@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+@theme {
+  /* brand */
+  --color-primary: #1740b8;
+  --color-primary-hover: #12338f;
+  --color-primary-soft: #e6ecfd;
+  --color-on-primary: #ffffff;
+
+  /* neutrals */
+  --color-canvas: #eef1f5;
+  --color-surface: #ffffff;
+  --color-muted: #e4e9f0;
+  --color-ink: #0f1b2d;
+  --color-muted-ink: #46556b;
+  --color-border: #c3ccd9;          /* dividers only */
+  --color-border-strong: #6b7a90;   /* inputs and controls: 3:1 or better */
+
+  /* tally bar */
+  --color-tally: #0f1b2d;
+  --color-on-tally: #ffffff;
+  --color-tally-accent: #ffd766;
+
+  /* semantic status */
+  --color-paid: #0b6b35;      --color-paid-soft: #e2f4e9;
+  --color-udhaar: #86198f;    --color-udhaar-soft: #f9e8fb;
+  --color-low: #7c4a00;       --color-low-soft: #fff0cc;
+  --color-expired: #b00020;   --color-expired-soft: #fde7ea;
+  --color-return: #0e5a6e;    --color-return-soft: #e0f2f6;
+  --color-danger: #b00020;
+
+  --color-focus: #d35400;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+
+  --radius-control: 0.375rem;
+  --radius-panel: 0.625rem;
+
+  --shadow-dialog: 0 16px 48px rgb(15 27 45 / 0.28);
+
+  --text-tally: 2.25rem;
+  --text-tally--line-height: 1.1;
+}
+
+:root {
+  color-scheme: light;
+  --touch: 2.75rem;            /* 44px */
+  --z-nav: 20;
+  --z-banner: 30;
+  --z-scanner: 40;
+  --z-dialog: 50;
+  --z-toast: 60;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { background: var(--color-canvas); color: var(--color-ink); font-family: var(--font-sans); }
+  :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+  button, [role="button"], input, select, textarea, summary { min-height: var(--touch); }
+  input[type="checkbox"], input[type="radio"] { min-height: 0; width: 1.25rem; height: 1.25rem; accent-color: var(--color-primary); }
+  button { cursor: pointer; }
+  button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
+  input, select, textarea { font-size: 1rem; }   /* below 16px iOS zooms on focus */
+}
+
+@layer components {
+  /* every rupee amount and quantity */
+  .num { font-variant-numeric: tabular-nums; }
+
+  .control {
+    width: 100%; min-height: var(--touch); padding: 0 0.75rem;
+    background: var(--color-surface); color: var(--color-ink);
+    border: 1px solid var(--color-border-strong); border-radius: var(--radius-control);
+  }
+  .control[aria-invalid="true"] { border: 2px solid var(--color-danger); }
+  .control:disabled { background: var(--color-muted); color: var(--color-muted-ink); }
+
+  .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-panel); }
+
+  .tally {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    background: var(--color-tally); color: var(--color-on-tally); padding: 0.75rem 1rem;
+  }
+  .tally-amount { font-size: var(--text-tally); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  .keycap {
+    font-family: var(--font-mono); font-size: 0.75rem; line-height: 1; padding: 0.2rem 0.35rem;
+    border: 1px solid currentColor; border-radius: 0.25rem;
+  }
+  @media (pointer: coarse) { .keycap { display: none; } }
+
+  /* classes used verbatim by the code blocks in 06 */
+  .banner {
+    position: sticky; top: 0; z-index: var(--z-banner);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.75rem;
+    padding: 0.5rem 1rem; text-align: center; font-weight: 600;
+    background: var(--color-low-soft); color: var(--color-low); border-bottom: 2px solid currentColor;
+  }
+  .banner button { padding: 0 1rem; background: var(--color-surface); border: 1px solid currentColor; border-radius: var(--radius-control); }
+
+  .upi-qr { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; }
+  .upi-qr svg { max-width: 100%; height: auto; }
+  .demo-banner {
+    width: 100%; padding: 0.5rem; font-weight: 800; text-align: center;
+    background: var(--color-expired-soft); color: var(--color-expired); border: 2px dashed currentColor;
+  }
+
+  .scanner-overlay {
+    position: fixed; inset: 0; z-index: var(--z-scanner); overflow-y: auto;
+    display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
+    padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+    background: var(--color-tally); color: var(--color-on-tally);
+  }
+  .scanner-video { width: 100%; max-width: 32rem; aspect-ratio: 4 / 3; object-fit: cover; background: #000; border-radius: var(--radius-panel); }
+  .scanner-overlay label { display: flex; flex-direction: column; gap: 0.25rem; width: 100%; max-width: 32rem; }
+  .scanner-overlay :is(input, select) { background: var(--color-surface); color: var(--color-ink); border-radius: var(--radius-control); padding: 0 0.75rem; }
+  .scanner-overlay button { width: 100%; max-width: 32rem; background: var(--color-surface); color: var(--color-ink); border-radius: var(--radius-control); font-weight: 600; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
