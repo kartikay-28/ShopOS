@@ -1,0 +1,6 @@
+{"schemaVersion":1,
+ "features":{"trackExpiry":false,"trackSizeColor":false,"trackWarranty":false,"trackSerialNumbers":false,"allowFractionalQty":true},
+ "productAttributes":[{"key":"brand","label":"Brand","type":"TEXT","required":false,"options":null}],
+ "categories":["General"],
+ "defaults":{"unit":"NOS","taxRate":0,"taxInclusive":true,"lowStockThreshold":5},
+ "billing":{"roundOffToRupee":true,"maxCashierDiscountPercent":5,"allowCashierQuickCreate":true,"receiptFooter":"Thank you. Visit again."}}

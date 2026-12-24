@@ -1,0 +1,12 @@
+{"schemaVersion":1,
+ "features":{"trackExpiry":false,"trackSizeColor":true,"trackWarranty":false,"trackSerialNumbers":false,"allowFractionalQty":false},
+ "productAttributes":[
+  {"key":"brand","label":"Brand","type":"TEXT","required":false,"options":null},
+  {"key":"size","label":"Size","type":"TEXT","required":false,"options":null},
+  {"key":"color","label":"Colour","type":"TEXT","required":false,"options":null},
+  {"key":"styleCode","label":"Style code","type":"TEXT","required":false,"options":null},
+  {"key":"material","label":"Material","type":"TEXT","required":false,"options":null},
+  {"key":"gender","label":"Gender","type":"SELECT","required":false,"options":["Men","Women","Kids","Unisex"]}],
+ "categories":["Women","Men","Kids","Accessories"],
+ "defaults":{"unit":"NOS","taxRate":0,"taxInclusive":true,"lowStockThreshold":3},
+ "billing":{"roundOffToRupee":true,"maxCashierDiscountPercent":5,"allowCashierQuickCreate":true,"receiptFooter":"Thank you. Visit again."}}

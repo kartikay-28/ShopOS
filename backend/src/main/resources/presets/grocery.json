@@ -1,0 +1,9 @@
+{"schemaVersion":1,
+ "features":{"trackExpiry":true,"trackSizeColor":false,"trackWarranty":false,"trackSerialNumbers":false,"allowFractionalQty":true},
+ "productAttributes":[
+  {"key":"brand","label":"Brand","type":"TEXT","required":false,"options":null},
+  {"key":"packSize","label":"Pack size","type":"TEXT","required":false,"options":null},
+  {"key":"expiryDate","label":"Expiry date","type":"DATE","required":false,"options":null}],
+ "categories":["Staples","Pulses","Oils","Beverages","Snacks","Personal Care","Household"],
+ "defaults":{"unit":"NOS","taxRate":0,"taxInclusive":true,"lowStockThreshold":5},
+ "billing":{"roundOffToRupee":true,"maxCashierDiscountPercent":5,"allowCashierQuickCreate":true,"receiptFooter":"Thank you. Visit again."}}
