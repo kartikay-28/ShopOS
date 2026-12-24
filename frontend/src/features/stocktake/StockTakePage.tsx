@@ -19,6 +19,7 @@ export function StockTakePage() {
   const session = useStore(sessionStore, (s) => s.session);
   const searchRef = useRef<HTMLInputElement>(null);
   const dirtyRef = useRef(false);
+  const scanSeqRef = useRef(0);
 
   const [query, setQuery] = useState('');
   const [activeProduct, setActiveProduct] = useState<ProductResponse | null>(null);
@@ -34,6 +35,7 @@ export function StockTakePage() {
   );
 
   const openProduct = useCallback((next: ProductResponse) => {
+    scanSeqRef.current += 1;
     setActiveProduct((prev) => {
       if (prev && prev.id !== next.id && dirtyRef.current) {
         toast.info(`Not saved: ${prev.name}`);
@@ -45,6 +47,7 @@ export function StockTakePage() {
   }, []);
 
   const handleScanCode = useCallback(async (raw: string) => {
+    const seq = ++scanSeqRef.current;
     if (!raw) {
       beepError();
       toast.error('Unreadable barcode');
@@ -58,9 +61,11 @@ export function StockTakePage() {
     }
     try {
       const serverHit = await productApi.byBarcode(raw);
+      if (seq !== scanSeqRef.current) return;
       beepSuccess();
       openProduct(serverHit);
     } catch {
+      if (seq !== scanSeqRef.current) return;
       beepError();
       toast.error(`No product found for ${raw}`);
     }

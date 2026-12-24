@@ -96,9 +96,28 @@ export function ProductGrid({
     const mrp = draft.mrp.trim() === '' ? null : Number(draft.mrp);
     const cost = draft.costPrice.trim() === '' ? (p.costPrice ?? 0) : Number(draft.costPrice);
     const tax = Number(draft.taxRate);
-    if (!draft.name.trim() || !Number.isFinite(price) || price < 0 || !Number.isFinite(tax)) {
-      toast.error('Enter valid name, price and tax rate.');
+    if (!draft.name.trim() || draft.sellingPrice.trim() === '' || !Number.isFinite(price) || price < 0) {
+      toast.error('Enter a valid product name and non-negative price.');
       return;
+    }
+    if (!Number.isFinite(tax) || tax < 0 || tax > 100) {
+      toast.error('Tax rate must be between 0 and 100%.');
+      return;
+    }
+    if (p.costPrice !== undefined && (!Number.isFinite(cost) || cost < 0)) {
+      toast.error('Cost price cannot be negative.');
+      return;
+    }
+    if (mrp !== null) {
+      if (!Number.isFinite(mrp) || mrp < 0) {
+        toast.error('MRP must be a non-negative number.');
+        return;
+      }
+      const effectiveWithTax = p.taxInclusive ? price : price * (1 + tax / 100);
+      if (effectiveWithTax > mrp + 0.01) {
+        toast.error('Selling price (with tax) cannot exceed MRP.');
+        return;
+      }
     }
 
     const body: ProductUpdateRequest = {

@@ -207,6 +207,11 @@ export function InventoryPage() {
             <div key={i} className="h-14 animate-pulse rounded-panel bg-muted" />
           ))}
         </div>
+      ) : catalogQuery.isError ? (
+        <div className="panel space-y-3 border-danger bg-expired-soft p-4" role="alert">
+          <p className="font-semibold text-expired">{messageFor(catalogQuery.error)}</p>
+          <Button onClick={() => void catalogQuery.refetch()}>Retry</Button>
+        </div>
       ) : allProducts.length === 0 ? (
         <EmptyState
           icon={<Package className="size-8" aria-hidden="true" />}

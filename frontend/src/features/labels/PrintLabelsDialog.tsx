@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Printer, TriangleAlert } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { productApi } from '@/api/endpoints';
 import { messageFor } from '@/api/messages';
 import { Button } from '@/components/Button';
@@ -10,6 +10,9 @@ import { toast } from '@/components/Toast';
 import { refreshCatalog } from '@/features/catalog/catalog';
 import type { ProductResponse } from '@/types/api';
 import type { LabelItem, LabelPreset } from './BarcodeLabelSheet';
+
+const MAX_COPIES_PER_PRODUCT = 200;
+const MAX_TOTAL_LABELS = 500;
 
 export interface PrintLabelsDialogProps {
   open: boolean;
@@ -27,13 +30,21 @@ export function PrintLabelsDialog({ open, products, shopName, onClose }: PrintLa
   const [sheetComp, setSheetComp] = useState<null | typeof import('./BarcodeLabelSheet').BarcodeLabelSheet>(null);
   const [printing, setPrinting] = useState(false);
 
+  const wasOpenRef = useRef(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+
   useEffect(() => {
     if (!open) {
+      wasOpenRef.current = false;
       setPrinting(false);
       return;
     }
     setLocalProducts(products);
-    setCopiesById(Object.fromEntries(products.map((p) => [p.id, 1])));
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setCopiesById(Object.fromEntries(products.map((p) => [p.id, 1])));
+    }
   }, [open, products]);
 
   const missingBarcode = useMemo(
@@ -55,18 +66,22 @@ export function PrintLabelsDialog({ open, products, shopName, onClose }: PrintLa
   );
 
   const totalLabels = labelItems.reduce((acc, i) => acc + i.copies, 0);
+  const overProductLimit = labelItems.some((i) => i.copies > MAX_COPIES_PER_PRODUCT);
+  const overTotalLimit = totalLabels > MAX_TOTAL_LABELS;
   const pageCount = preset === 'A4_3X8' ? Math.ceil(totalLabels / 24) : totalLabels;
 
   useEffect(() => {
-    if (!printing || !sheetComp) return undefined;
+    if (!printing || !sheetComp || !open) return undefined;
     const onAfterPrint = () => setPrinting(false);
     window.addEventListener('afterprint', onAfterPrint);
-    const raf = requestAnimationFrame(() => window.print());
+    const raf = requestAnimationFrame(() => {
+      if (openRef.current) window.print();
+    });
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('afterprint', onAfterPrint);
     };
-  }, [printing, sheetComp]);
+  }, [printing, sheetComp, open]);
 
   const handleGenerate = async () => {
     if (missingBarcode.length === 0) return;
@@ -85,8 +100,9 @@ export function PrintLabelsDialog({ open, products, shopName, onClose }: PrintLa
   };
 
   const handlePrint = async () => {
-    if (totalLabels === 0) return;
+    if (totalLabels === 0 || overProductLimit || overTotalLimit) return;
     const mod = await import('./BarcodeLabelSheet');
+    if (!openRef.current) return;
     setSheetComp(() => mod.BarcodeLabelSheet);
     setPrinting(true);
   };
@@ -106,7 +122,7 @@ export function PrintLabelsDialog({ open, products, shopName, onClose }: PrintLa
             <Button
               variant="primary"
               icon={<Printer className="size-4" aria-hidden="true" />}
-              disabled={totalLabels === 0}
+              disabled={totalLabels === 0 || overProductLimit || overTotalLimit}
               onClick={() => void handlePrint()}
             >
               Print
@@ -157,6 +173,14 @@ export function PrintLabelsDialog({ open, products, shopName, onClose }: PrintLa
               <span>
                 {longCodes.map((p) => p.name).join(', ')} ha{longCodes.length === 1 ? 's a' : 've'} barcode{longCodes.length === 1 ? '' : 's'} longer than 20 characters; it may not scan cleanly at 50 mm.
               </span>
+            </p>
+          )}
+
+          {(overProductLimit || overTotalLimit) && (
+            <p className="rounded-control border border-danger bg-expired-soft p-3 text-sm font-semibold text-expired" role="alert">
+              {overProductLimit
+                ? `At most ${MAX_COPIES_PER_PRODUCT} copies per product are allowed.`
+                : `At most ${MAX_TOTAL_LABELS} total labels can be printed at once.`}
             </p>
           )}
 

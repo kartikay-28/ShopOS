@@ -166,6 +166,9 @@ export function ProductForm({ open, product, shop, catalog, onClose, onOpenProdu
     if (cleanHsn && !/^\d{4,8}$/.test(cleanHsn)) nextErrors.hsnCode = 'HSN must be 4–8 digits.';
     const cleanBarcode = barcode.trim() ? normalizeBarcode(barcode) : null;
     if (barcode.trim() && !cleanBarcode) nextErrors.barcode = 'Barcode must be 4–48 valid characters.';
+    if (editing && !Number.isInteger(editing.stockQty) && !FRACTIONAL_UNITS.has(unit)) {
+      nextErrors.unit = 'Adjust fractional stock to a whole number before switching to this unit';
+    }
 
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
@@ -377,7 +380,7 @@ export function ProductForm({ open, product, shop, catalog, onClose, onOpenProdu
                 </select>
               )}
             </Field>
-            <Field label="Unit" required>
+            <Field label="Unit" required error={errors.unit}>
               {(a) => (
                 <select {...a} value={unit} onChange={(e) => setUnit(e.target.value as Unit)} className="control">
                   {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}

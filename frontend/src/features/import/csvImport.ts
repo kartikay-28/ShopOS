@@ -19,7 +19,9 @@ const text = (v: unknown): string => (v === null || v === undefined ? '' : Strin
 
 function toNumber(v: string): number | undefined {
   const cleaned = v.replace(/^₹/, '').replace(/,/g, '').trim();
-  return /^-?\d+(\.\d+)?$/.test(cleaned) ? Number(cleaned) : undefined;
+  if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return undefined;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : undefined;
 }
 
 function toBoolean(v: string): boolean | undefined {
