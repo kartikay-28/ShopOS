@@ -33,9 +33,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -155,7 +157,11 @@ public class ProductService {
         }
         Map<UUID, Product> byId = repo.findByShopIdAndIdInAndIsActiveTrue(me.shopId(), ids).stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
-        return ids.stream().map(id -> mapper.toResponse(byId.get(id), me.canSeeCost())).toList();
+        return ids.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .map(p -> mapper.toResponse(p, me.canSeeCost()))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -266,6 +272,7 @@ public class ProductService {
         Product p = repo.findByIdAndShopIdAndIsActiveTrue(id, me.shopId())
                 .orElseThrow(() -> ApiException.notFound("Product"));
         var shop = shopService.context(me.shopId());
+        validateWholeNumber(request.unit(), p.getStockQty(), "unit");
         validateWholeNumber(request.unit(), request.lowStockThreshold(), "lowStockThreshold");
 
         String barcode = normalizeAndCheckBarcode(me.shopId(), request.barcode(), p.getId());
@@ -355,13 +362,17 @@ public class ProductService {
                 .orElseThrow(() -> ApiException.notFound("Product"));
 
         String expectedPrefix = "shopos/" + me.shopId() + "/products/";
-        if (!request.imagePublicId().startsWith(expectedPrefix)) {
+        if (!request.imagePublicId().startsWith(expectedPrefix)
+                || !request.imagePublicId().matches("^[A-Za-z0-9_/-]+$")
+                || request.imagePublicId().contains("..")) {
             throw ApiException.invalid("imagePublicId", "Image publicId must match this shop's prefix");
         }
-        String expectedUrlPrefix = "https://res.cloudinary.com/" + props.cloudinary().cloudName()
-                + "/image/upload/";
-        if (!request.imageUrl().startsWith(expectedUrlPrefix)
-                || !request.imageUrl().contains(request.imagePublicId())) {
+        String expectedUrlRegex = "^https://res\\.cloudinary\\.com/"
+                + Pattern.quote(props.cloudinary().cloudName())
+                + "/image/upload/(?:v\\d+/)?"
+                + Pattern.quote(request.imagePublicId())
+                + "\\.webp$";
+        if (!request.imageUrl().matches(expectedUrlRegex)) {
             throw ApiException.invalid("imageUrl", "Image URL must match this shop's Cloudinary upload");
         }
 

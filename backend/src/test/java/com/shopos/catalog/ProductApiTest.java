@@ -212,5 +212,39 @@ class ProductApiTest extends IntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.barcode").value("SHP-000001"))
                 .andExpect(jsonPath("$.barcodeSource").value("INTERNAL"));
+
+        // Null row in import -> 400 VALIDATION_FAILED
+        mvc.perform(post("/api/v1/products/import")
+                        .header(HttpHeaders.AUTHORIZATION, ownerBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dryRun\":true,\"rows\":[null]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        // Fractional stock cannot switch to a whole-number unit on update -> 400
+        String looseJson = mvc.perform(post("/api/v1/products")
+                        .header(HttpHeaders.AUTHORIZATION, ownerBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Loose Jaggery","sku":null,"barcode":null,"category":"Staples",
+                                 "unit":"KGS","hsnCode":"1701","sellingPrice":70.00,"mrp":null,
+                                 "costPrice":54.00,"taxRate":0,"taxInclusive":true,
+                                 "stockQty":1.500,"lowStockThreshold":1.000,"attributesJson":{}}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID looseId = UUID.fromString(mapper.readTree(looseJson).get("id").asText());
+
+        mvc.perform(put("/api/v1/products/{id}", looseId)
+                        .header(HttpHeaders.AUTHORIZATION, ownerBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Loose Jaggery","sku":null,"barcode":null,"category":"Staples",
+                                 "unit":"NOS","hsnCode":"1701","sellingPrice":70.00,"mrp":null,
+                                 "costPrice":54.00,"taxRate":0,"taxInclusive":true,
+                                 "lowStockThreshold":1,"attributesJson":{}}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 }
