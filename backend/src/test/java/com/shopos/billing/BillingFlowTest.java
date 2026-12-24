@@ -252,7 +252,7 @@ class BillingFlowTest extends IntegrationTest {
                                  "items":[{"invoiceItemId":"%s","quantity":1,"restocked":true,"serialNumbers":[]}]}
                                 """.formatted(UUID.randomUUID(), invoiceItemId)))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("UDHAAR_REFUND_EXCEEDED_BALANCE"));
+                .andExpect(jsonPath("$.code").value("UDHAAR_REFUND_EXCEEDS_BALANCE"));
 
         // Append-only trigger rejects direct UPDATE on customer_ledger_entries
         assertThatThrownBy(() -> jdbc.sql("UPDATE customer_ledger_entries SET amount = 0 WHERE customer_id = :id")
