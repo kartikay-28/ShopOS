@@ -1,6 +1,4 @@
 import { createBrowserRouter, Link, Navigate, Outlet } from 'react-router';
-import { useStore } from 'zustand';
-import { sessionStore } from '@/features/session/sessionStore';
 import { AppLayout } from './AppLayout';
 import { PublicLayout } from './PublicLayout';
 import { RequireRole } from './RequireRole';
@@ -32,23 +30,6 @@ function Placeholder({
         </div>
       )}
     </div>
-  );
-}
-
-function InventoryPlaceholder() {
-  const role = useStore(sessionStore, (s) => s.session?.user.role);
-  const links = role && role !== 'CASHIER'
-    ? [
-        { to: '/inventory/movements', label: 'Stock history' },
-        { to: '/inventory/import', label: 'Import CSV / JSON' },
-      ]
-    : undefined;
-  return (
-    <Placeholder
-      title="Stock"
-      description="Inventory grid, photos, and barcode labels will be built in Task 9."
-      links={links}
-    />
   );
 }
 
@@ -118,31 +99,40 @@ export const router = createBrowserRouter([
       },
       {
         path: '/inventory',
-        element: <InventoryPlaceholder />,
+        lazy: lazyPage(() => import('@/features/inventory/InventoryPage'), 'InventoryPage'),
       },
       {
         path: '/inventory/movements',
         element: (
           <RequireRole roles={['OWNER', 'MANAGER']}>
-            <Placeholder title="Stock history" description="Inventory movement ledger will be built in Task 9." />
+            <Outlet />
           </RequireRole>
         ),
+        children: [
+          { index: true, lazy: lazyPage(() => import('@/features/inventory/MovementsPage'), 'MovementsPage') },
+        ],
       },
       {
         path: '/inventory/import',
         element: (
           <RequireRole roles={['OWNER', 'MANAGER']}>
-            <Placeholder title="Import products" description="CSV / JSON import screen will be built in Task 9." />
+            <Outlet />
           </RequireRole>
         ),
+        children: [
+          { index: true, lazy: lazyPage(() => import('@/features/import/ImportPage'), 'ImportPage') },
+        ],
       },
       {
         path: '/stock-take',
         element: (
           <RequireRole roles={['OWNER', 'MANAGER']}>
-            <Placeholder title="Stock count" description="Barcode stock-take screen will be built in Task 9." />
+            <Outlet />
           </RequireRole>
         ),
+        children: [
+          { index: true, lazy: lazyPage(() => import('@/features/stocktake/StockTakePage'), 'StockTakePage') },
+        ],
       },
       {
         path: '/dashboard',
