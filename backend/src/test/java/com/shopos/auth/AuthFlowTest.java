@@ -265,55 +265,59 @@ class AuthFlowTest extends IntegrationTest {
     void demoTokensAreBlockedOnWriteEndpoints() throws Exception {
         UUID demoShopId = jdbc.sql("""
                         INSERT INTO shops (name, shop_type, state_code, config_json, onboarding_completed, is_demo)
-                        VALUES ('Demo Grocery', 'GROCERY', '27', '{}'::jsonb, true, true)
+                        VALUES ('Auth Demo General', 'GENERAL', '27', '{}'::jsonb, true, true)
                         RETURNING id
                         """)
                 .query(UUID.class)
                 .single();
-        UUID demoOwnerId = jdbc.sql("""
-                        INSERT INTO users (shop_id, full_name, phone, password_hash, role)
-                        VALUES (:shopId, 'Demo Owner', '0000000091', '!', 'OWNER')
-                        RETURNING id
-                        """)
-                .param("shopId", demoShopId)
-                .query(UUID.class)
-                .single();
+        try {
+            UUID demoOwnerId = jdbc.sql("""
+                            INSERT INTO users (shop_id, full_name, phone, password_hash, role)
+                            VALUES (:shopId, 'Demo Owner', '0000000091', '!', 'OWNER')
+                            RETURNING id
+                            """)
+                    .param("shopId", demoShopId)
+                    .query(UUID.class)
+                    .single();
 
-        String demoBearer = "Bearer " + jwt.issue(demoOwnerId, demoShopId, Role.OWNER, 0, true).token();
+            String demoBearer = "Bearer " + jwt.issue(demoOwnerId, demoShopId, Role.OWNER, 0, true).token();
 
-        mvc.perform(put("/api/v1/auth/me/pin").header(HttpHeaders.AUTHORIZATION, demoBearer)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"pin\":\"1234\"}"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("DEMO_RESTRICTED"));
+            mvc.perform(put("/api/v1/auth/me/pin").header(HttpHeaders.AUTHORIZATION, demoBearer)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pin\":\"1234\"}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("DEMO_RESTRICTED"));
 
-        mvc.perform(post("/api/v1/staff").header(HttpHeaders.AUTHORIZATION, demoBearer)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"fullName":"Demo Staff","role":"CASHIER","pin":"3333",
-                                 "phone":null,"password":null}
-                                """))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("DEMO_RESTRICTED"));
+            mvc.perform(post("/api/v1/staff").header(HttpHeaders.AUTHORIZATION, demoBearer)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"fullName":"Demo Staff","role":"CASHIER","pin":"3333",
+                                     "phone":null,"password":null}
+                                    """))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("DEMO_RESTRICTED"));
 
-        mvc.perform(put("/api/v1/shop").header(HttpHeaders.AUTHORIZATION, demoBearer)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"name":"Changed","phone":null,"addressLine":null,"city":null,
-                                 "stateCode":"27","pincode":null,"gstRegistrationType":"UNREGISTERED",
-                                 "gstin":null,"upiId":null,"upiPayeeName":null,"invoicePrefix":"INV"}
-                                """))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("DEMO_RESTRICTED"));
+            mvc.perform(put("/api/v1/shop").header(HttpHeaders.AUTHORIZATION, demoBearer)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"name":"Changed","phone":null,"addressLine":null,"city":null,
+                                     "stateCode":"27","pincode":null,"gstRegistrationType":"UNREGISTERED",
+                                     "gstin":null,"upiId":null,"upiPayeeName":null,"invoicePrefix":"INV"}
+                                    """))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("DEMO_RESTRICTED"));
 
-        mvc.perform(put("/api/v1/shop/type").header(HttpHeaders.AUTHORIZATION, demoBearer)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"shopType\":\"APPAREL\"}"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("DEMO_RESTRICTED"));
+            mvc.perform(put("/api/v1/shop/type").header(HttpHeaders.AUTHORIZATION, demoBearer)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"shopType\":\"APPAREL\"}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("DEMO_RESTRICTED"));
 
-        mvc.perform(post("/api/v1/media/signature").header(HttpHeaders.AUTHORIZATION, demoBearer))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("DEMO_RESTRICTED"));
+            mvc.perform(post("/api/v1/media/signature").header(HttpHeaders.AUTHORIZATION, demoBearer))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("DEMO_RESTRICTED"));
+        } finally {
+            jdbc.sql("DELETE FROM shops WHERE id = :id").param("id", demoShopId).update();
+        }
     }
 }
