@@ -44,6 +44,7 @@ export function MoneyInput({
   const [draft, setDraft] = useState(() => formatMoney(value));
 
   useEffect(() => {
+    if (document.activeElement === inputRef.current) return;
     setDraft(formatMoney(value));
   }, [value]);
 

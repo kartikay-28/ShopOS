@@ -1,37 +1,7 @@
-import { createBrowserRouter, Link, Navigate, Outlet } from 'react-router';
+import { createBrowserRouter, Navigate, Outlet } from 'react-router';
 import { AppLayout } from './AppLayout';
 import { PublicLayout } from './PublicLayout';
 import { RequireRole } from './RequireRole';
-
-function Placeholder({
-  title,
-  description,
-  links,
-}: {
-  title: string;
-  description: string;
-  links?: { to: string; label: string }[];
-}) {
-  return (
-    <div className="panel space-y-3 p-6">
-      <h2 className="text-xl font-bold text-ink">{title}</h2>
-      <p className="text-base text-muted-ink">{description}</p>
-      {links && links.length > 0 && (
-        <div className="flex flex-wrap gap-2 pt-2">
-          {links.map((l) => (
-            <Link
-              key={l.to}
-              to={l.to}
-              className="inline-flex min-h-11 items-center rounded-control border border-border-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-muted"
-            >
-              {l.label}
-            </Link>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 const lazyPage = <T extends Record<string, unknown>>(load: () => Promise<T>, key: keyof T) => async () => {
   const mod = await load();
@@ -49,11 +19,7 @@ export const router = createBrowserRouter([
   },
   {
     path: '/bill/:publicToken',
-    element: (
-      <main className="mx-auto max-w-md p-4">
-        <Placeholder title="Digital bill" description="Public receipt screen will be built in Task 10." />
-      </main>
-    ),
+    lazy: lazyPage(() => import('@/features/bill/PublicBillPage'), 'PublicBillPage'),
   },
   {
     path: '/onboarding',
@@ -79,23 +45,23 @@ export const router = createBrowserRouter([
     children: [
       {
         path: '/pos',
-        element: <Placeholder title="POS" description="Point-of-sale billing will be built in Task 10." />,
+        lazy: lazyPage(() => import('@/features/pos/PosPage'), 'PosPage'),
       },
       {
         path: '/invoices',
-        element: <Placeholder title="Bills" description="Invoice list will be built in Task 10." />,
+        lazy: lazyPage(() => import('@/features/invoices/InvoiceListPage'), 'InvoiceListPage'),
       },
       {
         path: '/invoices/:id',
-        element: <Placeholder title="Bill details" description="Invoice details and returns will be built in Task 10." />,
+        lazy: lazyPage(() => import('@/features/invoices/InvoiceDetailPage'), 'InvoiceDetailPage'),
       },
       {
         path: '/customers',
-        element: <Placeholder title="Customers & udhaar" description="Customer list will be built in Task 10." />,
+        lazy: lazyPage(() => import('@/features/customers/CustomerListPage'), 'CustomerListPage'),
       },
       {
         path: '/customers/:id',
-        element: <Placeholder title="Customer ledger" description="Udhaar ledger will be built in Task 10." />,
+        lazy: lazyPage(() => import('@/features/customers/CustomerDetailPage'), 'CustomerDetailPage'),
       },
       {
         path: '/inventory',
@@ -138,17 +104,23 @@ export const router = createBrowserRouter([
         path: '/dashboard',
         element: (
           <RequireRole roles={['OWNER', 'MANAGER']}>
-            <Placeholder title="Dashboard" description="Analytics dashboard will be built in Task 10." />
+            <Outlet />
           </RequireRole>
         ),
+        children: [
+          { index: true, lazy: lazyPage(() => import('@/features/analytics/DashboardPage'), 'DashboardPage') },
+        ],
       },
       {
         path: '/gst',
         element: (
           <RequireRole roles={['OWNER']}>
-            <Placeholder title="GSTR-1 working files" description="GSTR-1 CSV export will be built in Task 10." />
+            <Outlet />
           </RequireRole>
         ),
+        children: [
+          { index: true, lazy: lazyPage(() => import('@/features/analytics/GstExportPage'), 'GstExportPage') },
+        ],
       },
       {
         path: '/settings',
