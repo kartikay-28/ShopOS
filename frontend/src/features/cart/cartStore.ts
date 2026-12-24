@@ -106,20 +106,32 @@ export function submitCheckout(request?: InvoiceCreateRequest): Promise<Checkout
   return inFlight;
 }
 
+function writeForShop(targetShopId: string | null, patch: Partial<CartData>): void {
+  if (targetShopId === cartStore.getState().shopId) {
+    write(patch);
+    return;
+  }
+  if (targetShopId) {
+    const next: CartData = { ...read(targetShopId), ...patch };
+    localStorage.setItem(storageKey(targetShopId), JSON.stringify(next));
+  }
+}
+
 async function send(request?: InvoiceCreateRequest): Promise<CheckoutOutcome> {
+  const submittedShopId = cartStore.getState().shopId;
   const isRetry = cartStore.getState().pending !== null;
   const body = cartStore.getState().pending ?? request;
   if (!body) throw new Error('Nothing to submit');
-  write({ pending: body });
+  writeForShop(submittedShopId, { pending: body });
   try {
     const { status, data } = await invoiceApi.create(body);
-    write(emptyCart());
+    writeForShop(submittedShopId, emptyCart());
     return { kind: 'completed', invoice: data, replayed: status === 200 };
   } catch (error) {
     if (!(error instanceof ApiError) || error.status >= 500) return { kind: 'unknown', error };
     // On a retry, 401 says nothing about the first attempt: keep it pending until signed in again.
     if (error.status === 401 && isRetry) return { kind: 'unknown', error };
-    write({ pending: null }); // the server refused it, so nothing was saved under this key
+    writeForShop(submittedShopId, { pending: null }); // the server refused it, so nothing was saved under this key
     return { kind: 'rejected', error };
   }
 }

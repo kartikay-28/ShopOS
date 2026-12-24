@@ -21,7 +21,16 @@ export const switchUser = (b: PinSwitchRequest) => authApi.pinSwitch(b).then(ado
 
 export const logout = signOut;
 
-// Sign-out, expiry, or sign-out in another tab: drop every cached response.
+// Sign-out, expiry, or any change of user/shop (including across tabs): drop cached data and sync cart.
 sessionStore.subscribe((state, previous) => {
-  if (previous.session && !state.session) queryClient.clear();
+  const prevUserId = previous.session?.user.id ?? null;
+  const nextUserId = state.session?.user.id ?? null;
+  const prevShopId = previous.session?.shop.id ?? null;
+  const nextShopId = state.session?.shop.id ?? null;
+  if (prevUserId !== nextUserId || prevShopId !== nextShopId) {
+    queryClient.clear();
+  }
+  if (nextShopId && nextShopId !== prevShopId) {
+    openCart(nextShopId);
+  }
 });
