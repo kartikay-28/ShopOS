@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import type { AttributeDefinition, AttributeValue } from '@/types/api';
 import { Field } from './Field';
 
@@ -10,6 +11,75 @@ export interface AttributeFieldProps {
 }
 
 const NUMBER_PATTERN = /^\d*(\.\d*)?$/;
+
+function NumberAttributeInput({
+  id,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
+  required,
+  disabled,
+  value,
+  onChange,
+}: {
+  id: string;
+  'aria-invalid'?: true;
+  'aria-describedby'?: string;
+  required?: boolean;
+  disabled?: boolean;
+  value: AttributeValue | undefined;
+  onChange: (value: AttributeValue | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(() => (value === undefined ? '' : String(value)));
+  const prevValueRef = useRef(value);
+
+  useEffect(() => {
+    if (prevValueRef.current === value) return;
+    prevValueRef.current = value;
+    const parsedDraft = draft === '' || draft === '.' ? undefined : Number(draft);
+    if (value !== parsedDraft) {
+      setDraft(value === undefined ? '' : String(value));
+    }
+  }, [value, draft]);
+
+  return (
+    <input
+      id={id}
+      aria-invalid={ariaInvalid}
+      aria-describedby={ariaDescribedBy}
+      required={required}
+      type="text"
+      inputMode="decimal"
+      data-scan-capture=""
+      disabled={disabled}
+      value={draft}
+      onChange={(e) => {
+        const raw = e.target.value;
+        if (!NUMBER_PATTERN.test(raw)) return;
+        setDraft(raw);
+        if (raw === '') {
+          onChange(undefined);
+          return;
+        }
+        if (raw.endsWith('.')) return;
+        const n = Number(raw);
+        if (Number.isFinite(n)) onChange(n);
+      }}
+      onBlur={() => {
+        if (draft === '' || draft === '.') {
+          setDraft('');
+          onChange(undefined);
+          return;
+        }
+        const n = Number(draft);
+        if (Number.isFinite(n)) {
+          setDraft(String(n));
+          onChange(n);
+        }
+      }}
+      className="control num text-right"
+    />
+  );
+}
 
 export function AttributeField({ definition, value, onChange, error, disabled }: AttributeFieldProps) {
   return (
@@ -30,24 +100,11 @@ export function AttributeField({ definition, value, onChange, error, disabled }:
             );
           case 'NUMBER':
             return (
-              <input
+              <NumberAttributeInput
                 {...a}
-                type="text"
-                inputMode="decimal"
-                data-scan-capture=""
                 disabled={disabled}
-                value={value === undefined ? '' : String(value)}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  if (!NUMBER_PATTERN.test(raw)) return;
-                  if (raw === '' || raw === '.') {
-                    onChange(undefined);
-                    return;
-                  }
-                  const n = Number(raw);
-                  if (Number.isFinite(n)) onChange(n);
-                }}
-                className="control num text-right"
+                value={value}
+                onChange={onChange}
               />
             );
           case 'DATE':

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { shopApi } from '@/api/endpoints';
 import { messageFor } from '@/api/messages';
 import { Button } from '@/components/Button';
@@ -25,13 +25,14 @@ export function CatalogStep({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [errors, setErrors] = useState<RowError[]>([]);
+  const starterCommitted = useRef(false);
 
   const handleFinish = async () => {
     setBusy(true);
     setErrors([]);
     setStatus(null);
     try {
-      if (choice === 'template') {
+      if (choice === 'template' && !starterCommitted.current) {
         setStatus('Loading starter products…');
         const templateUrl = `/templates/${shop.shopType.toLowerCase()}.json`;
         const res = await fetch(templateUrl);
@@ -52,6 +53,7 @@ export function CatalogStep({
         }
         setStatus(`Adding ${parsed.rows.length} starter products…`);
         await commitImport(parsed.rows);
+        starterCommitted.current = true;
         await refreshCatalog(queryClient);
       }
 

@@ -39,7 +39,7 @@ function ProfileForm({ shop }: { shop: ShopResponse }) {
     if (pincode.trim() && !/^\d{6}$/.test(pincode.trim())) nextErrors.pincode = 'Pincode must be 6 digits.';
     const cleanGstin = gstin.trim().toUpperCase();
     if (gstType !== 'UNREGISTERED') {
-      if (!/^[0-9A-Z]{15}$/.test(cleanGstin)) nextErrors.gstin = 'GSTIN must be 15 letters/digits.';
+      if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(cleanGstin)) nextErrors.gstin = 'Enter a valid 15-character GSTIN.';
       else if (cleanGstin.slice(0, 2) !== stateCode) nextErrors.gstin = `First two digits must match state code ${stateCode}.`;
     }
     const cleanPrefix = invoicePrefix.trim().toUpperCase();

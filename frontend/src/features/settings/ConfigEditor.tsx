@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { shopApi } from '@/api/endpoints';
 import { messageFor } from '@/api/messages';
 import { Button } from '@/components/Button';
@@ -12,6 +12,71 @@ import type { AttributeType, Unit } from '@/types/enums';
 const DEMO_REASON = 'Not available in the demo shop';
 const UNITS: Unit[] = ['NOS', 'KGS', 'GMS', 'LTR', 'MLT', 'MTR', 'PAC', 'BOX', 'DOZ', 'PRS'];
 const ATTR_TYPES: AttributeType[] = ['TEXT', 'NUMBER', 'DATE', 'SELECT', 'BOOLEAN'];
+const DECIMAL_PATTERN = /^\d*(\.\d*)?$/;
+
+function DecimalInput({
+  id,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
+  required,
+  value,
+  max,
+  onChange,
+}: {
+  id: string;
+  'aria-invalid'?: true;
+  'aria-describedby'?: string;
+  required?: boolean;
+  value: number;
+  max?: number;
+  onChange: (n: number) => void;
+}) {
+  const [draft, setDraft] = useState(() => String(value));
+  const prevValueRef = useRef(value);
+
+  useEffect(() => {
+    if (prevValueRef.current === value) return;
+    prevValueRef.current = value;
+    const parsed = draft === '' || draft === '.' ? NaN : Number(draft);
+    if (parsed !== value) setDraft(String(value));
+  }, [value, draft]);
+
+  return (
+    <input
+      id={id}
+      aria-invalid={ariaInvalid}
+      aria-describedby={ariaDescribedBy}
+      required={required}
+      type="text"
+      inputMode="decimal"
+      value={draft}
+      onChange={(e) => {
+        const raw = e.target.value;
+        if (!DECIMAL_PATTERN.test(raw)) return;
+        setDraft(raw);
+        if (raw === '' || raw.endsWith('.')) return;
+        const n = Number(raw);
+        if (Number.isFinite(n) && n >= 0 && (max === undefined || n <= max)) {
+          onChange(n);
+        }
+      }}
+      onBlur={() => {
+        if (draft === '' || draft === '.') {
+          setDraft(String(value));
+          return;
+        }
+        const n = Number(draft);
+        if (Number.isFinite(n) && n >= 0 && (max === undefined || n <= max)) {
+          setDraft(String(n));
+          onChange(n);
+        } else {
+          setDraft(String(value));
+        }
+      }}
+      className="control num"
+    />
+  );
+}
 
 function toCamelKey(label: string): string {
   return label
@@ -293,35 +358,24 @@ export function ConfigEditor({ shop, mode }: { shop: ShopResponse; mode: 'fields
               </Field>
               <Field label="Default tax rate (%)">
                 {(a) => (
-                  <input
+                  <DecimalInput
                     {...a}
-                    type="text"
-                    inputMode="decimal"
                     value={config.defaults.taxRate}
-                    onChange={(e) => {
-                      const n = Number(e.target.value);
-                      if (Number.isFinite(n) && n >= 0 && n <= 100) {
-                        setConfig((prev) => ({ ...prev, defaults: { ...prev.defaults, taxRate: n } }));
-                      }
-                    }}
-                    className="control num"
+                    max={100}
+                    onChange={(n) =>
+                      setConfig((prev) => ({ ...prev, defaults: { ...prev.defaults, taxRate: n } }))
+                    }
                   />
                 )}
               </Field>
               <Field label="Default low-stock threshold">
                 {(a) => (
-                  <input
+                  <DecimalInput
                     {...a}
-                    type="text"
-                    inputMode="decimal"
                     value={config.defaults.lowStockThreshold}
-                    onChange={(e) => {
-                      const n = Number(e.target.value);
-                      if (Number.isFinite(n) && n >= 0) {
-                        setConfig((prev) => ({ ...prev, defaults: { ...prev.defaults, lowStockThreshold: n } }));
-                      }
-                    }}
-                    className="control num"
+                    onChange={(n) =>
+                      setConfig((prev) => ({ ...prev, defaults: { ...prev.defaults, lowStockThreshold: n } }))
+                    }
                   />
                 )}
               </Field>
@@ -366,21 +420,16 @@ export function ConfigEditor({ shop, mode }: { shop: ShopResponse; mode: 'fields
               </label>
               <Field label="Max cashier discount (%)">
                 {(a) => (
-                  <input
+                  <DecimalInput
                     {...a}
-                    type="text"
-                    inputMode="decimal"
                     value={config.billing.maxCashierDiscountPercent}
-                    onChange={(e) => {
-                      const n = Number(e.target.value);
-                      if (Number.isFinite(n) && n >= 0 && n <= 100) {
-                        setConfig((prev) => ({
-                          ...prev,
-                          billing: { ...prev.billing, maxCashierDiscountPercent: n },
-                        }));
-                      }
-                    }}
-                    className="control num"
+                    max={100}
+                    onChange={(n) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        billing: { ...prev.billing, maxCashierDiscountPercent: n },
+                      }))
+                    }
                   />
                 )}
               </Field>

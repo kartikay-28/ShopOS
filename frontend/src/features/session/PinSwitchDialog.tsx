@@ -18,7 +18,7 @@ export function PinSwitchDialog({ open, onClose }: { open: boolean; onClose: () 
   const [selectedUserId, setSelectedUserId] = useState<string>('');
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [lockedUntil, setLockedUntil] = useState<number | null>(null);
+  const [lockedUntilByUser, setLockedUntilByUser] = useState<Record<string, number>>({});
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
 
@@ -32,7 +32,7 @@ export function PinSwitchDialog({ open, onClose }: { open: boolean; onClose: () 
     if (!open) return;
     setPin('');
     setError(null);
-    setLockedUntil(null);
+    setNow(Date.now());
     setSelectedUserId('');
   }, [open]);
 
@@ -43,7 +43,8 @@ export function PinSwitchDialog({ open, onClose }: { open: boolean; onClose: () 
     }
   }, [switchable.data, selectedUserId, session?.user.id]);
 
-  const remainingSeconds = lockedUntil ? Math.max(0, Math.ceil((lockedUntil - now) / 1000)) : 0;
+  const activeLockedUntil = selectedUserId ? lockedUntilByUser[selectedUserId] : undefined;
+  const remainingSeconds = activeLockedUntil ? Math.max(0, Math.ceil((activeLockedUntil - now) / 1000)) : 0;
   const isLocked = remainingSeconds > 0;
 
   useEffect(() => {
@@ -54,10 +55,11 @@ export function PinSwitchDialog({ open, onClose }: { open: boolean; onClose: () 
 
   const submitPin = useCallback(async (candidatePin: string) => {
     if (!selectedUserId || candidatePin.length !== 4 || busy || isLocked) return;
+    const targetUserId = selectedUserId;
     setBusy(true);
     setError(null);
     try {
-      const auth = await switchUser({ userId: selectedUserId, pin: candidatePin });
+      const auth = await switchUser({ userId: targetUserId, pin: candidatePin });
       toast.success(`Switched to ${auth.user.fullName}`);
       onClose();
     } catch (err) {
@@ -66,7 +68,7 @@ export function PinSwitchDialog({ open, onClose }: { open: boolean; onClose: () 
         setError('Incorrect PIN.');
       } else if (isApiError(err, 'PIN_LOCKED')) {
         const until = err.problem.lockedUntil ? Date.parse(err.problem.lockedUntil) : Date.now() + 5 * 60_000;
-        setLockedUntil(until);
+        setLockedUntilByUser((prev) => ({ ...prev, [targetUserId]: until }));
         setNow(Date.now());
         setError('Too many wrong PINs. Try again after the countdown.');
       } else {
@@ -78,17 +80,14 @@ export function PinSwitchDialog({ open, onClose }: { open: boolean; onClose: () 
   }, [selectedUserId, busy, isLocked, onClose]);
 
   const appendDigit = useCallback((d: string) => {
-    if (busy || isLocked) return;
+    if (busy || isLocked || pin.length >= 4) return;
     setError(null);
-    setPin((prev) => {
-      if (prev.length >= 4) return prev;
-      const next = prev + d;
-      if (next.length === 4) {
-        void submitPin(next);
-      }
-      return next;
-    });
-  }, [busy, isLocked, submitPin]);
+    const next = pin + d;
+    setPin(next);
+    if (next.length === 4) {
+      void submitPin(next);
+    }
+  }, [busy, isLocked, pin, submitPin]);
 
   const backspace = useCallback(() => {
     if (busy || isLocked) return;

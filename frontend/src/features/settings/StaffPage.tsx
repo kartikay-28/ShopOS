@@ -154,6 +154,11 @@ export function StaffPage() {
           <div className="h-16 animate-pulse rounded-panel bg-muted" />
           <div className="h-16 animate-pulse rounded-panel bg-muted" />
         </div>
+      ) : staffQuery.isError ? (
+        <div className="panel space-y-3 border-danger bg-expired-soft p-4" role="alert">
+          <p className="font-semibold text-expired">{messageFor(staffQuery.error)}</p>
+          <Button onClick={() => void staffQuery.refetch()}>Retry</Button>
+        </div>
       ) : (
         <div className="panel divide-y divide-border">
           {(staffQuery.data ?? []).map((u) => (
