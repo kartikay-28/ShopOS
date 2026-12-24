@@ -1,0 +1,10 @@
+{"schemaVersion":1,
+ "features":{"trackExpiry":false,"trackSizeColor":false,"trackWarranty":true,"trackSerialNumbers":true,"allowFractionalQty":false},
+ "productAttributes":[
+  {"key":"brand","label":"Brand","type":"TEXT","required":false,"options":null},
+  {"key":"modelNumber","label":"Model number","type":"TEXT","required":false,"options":null},
+  {"key":"warrantyMonths","label":"Warranty (months)","type":"NUMBER","required":false,"options":null},
+  {"key":"serialTracked","label":"Needs serial / IMEI","type":"BOOLEAN","required":false,"options":null}],
+ "categories":["Phones","Audio","Chargers & Cables","Power","Appliances","Computer Accessories","Lighting"],
+ "defaults":{"unit":"NOS","taxRate":0,"taxInclusive":true,"lowStockThreshold":3},
+ "billing":{"roundOffToRupee":true,"maxCashierDiscountPercent":5,"allowCashierQuickCreate":true,"receiptFooter":"Thank you. Visit again."}}
