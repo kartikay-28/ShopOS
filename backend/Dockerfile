@@ -1,7 +1,8 @@
 FROM maven:3.9-eclipse-temurin-21-alpine AS build
 WORKDIR /src
+RUN mkdir -p /root/.m2 && printf '<settings><mirrors><mirror><id>gcs-maven-central</id><name>Google Cloud Maven Central Mirror</name><url>https://maven-central.storage-download.googleapis.com/maven2/</url><mirrorOf>central</mirrorOf></mirror></mirrors></settings>\n' > /root/.m2/settings.xml
 COPY pom.xml .
-RUN mvn -q -B -Dmaven.artifact.threads=2 -Daether.connector.basic.threads=2 -Daether.connector.http.retryHandler.count=5 dependency:go-offline
+RUN mvn -q -B dependency:go-offline
 COPY src ./src
 RUN mvn -q -B package -DskipTests
 
