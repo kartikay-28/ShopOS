@@ -1,10 +1,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AttributeField } from '@/components/AttributeField';
 import { Dialog } from '@/components/Dialog';
 import { MoneyInput } from '@/components/MoneyInput';
 import { QtyInput } from '@/components/QtyInput';
+import { LandingPage } from '@/features/session/LandingPage';
 import { dispatchScan, useScanHandler } from '@/features/scan/scanRouter';
 import { attachBurstDetector } from '@/features/scan/useHardwareBarcodeScanner';
 import type { AttributeDefinition, AttributeValue } from '@/types/api';
@@ -157,5 +159,28 @@ describe('AttributeField', () => {
     const onReqBool = renderField({ key: 'fragile', label: 'Fragile', type: 'BOOLEAN', required: true, options: null });
     fireEvent.click(screen.getByLabelText(/Fragile/));
     expect(onReqBool).toHaveBeenLastCalledWith(true);
+  });
+});
+
+describe('LandingPage WebGL fallback', () => {
+  it('renders cleanly in jsdom without WebGL and exposes all 3 live demo triggers', async () => {
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'One clean system to run every shop.' })).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: /Create shop/i }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole('link', { name: 'Sign in' }).length).toBeGreaterThanOrEqual(2);
+
+    // Ensure all 3 demo storefront launch buttons are present & there is no Pause/Play button
+    expect(screen.getByRole('button', { name: 'Open Sharma Kirana' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Rang Boutique' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Volt Electronics' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Pause 3D|Play 3D/i })).toBeNull();
+
+    // Ensure lazy-loaded HeroStage3D resolves silently to fallback mode in jsdom
+    await screen.findByText('Three live demo storefronts');
   });
 });

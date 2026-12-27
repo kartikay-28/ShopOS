@@ -1,115 +1,99 @@
 import {
   ArrowDown,
+  ArrowRight,
   CircleCheck,
-  QrCode,
+  Loader2,
   ReceiptText,
   ScanBarcode,
   Shirt,
   SlidersHorizontal,
   Smartphone,
   Store,
-  TriangleAlert,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { messageFor } from '@/api/messages';
-import { Button } from '@/components/Button';
 import { toast } from '@/components/Toast';
-import { demoSignIn } from './sessionActions';
 import type { ShopType } from '@/types/enums';
+import { demoSignIn } from './sessionActions';
 
 type DemoShopType = Exclude<ShopType, 'GENERAL'>;
 
-interface ShowcasePreset {
-  shopType: DemoShopType;
-  tabLabel: string;
-  shopName: string;
-  invoiceNo: string;
-  items: { name: string; meta: string; amount: string }[];
-  total: string;
-  gstSummary: string;
-  alertText: string;
-  upiAmount: string;
-  modeTag: string;
+// Lazy-load Three.js WebGL street diorama into its own chunk so /pos, /inventory, and /bill/* never load `three`.
+const HeroStage3D = lazy(() =>
+  import('./HeroStage3D').then((m) => ({ default: m.HeroStage3D })),
+);
+
+function useScrollReveal() {
+  const ref = useRef<HTMLElement | null>(null);
+  const [visible, setVisible] = useState(
+    () => typeof window === 'undefined' || typeof IntersectionObserver === 'undefined',
+  );
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || visible || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.14 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visible]);
+
+  return { ref, visible };
 }
 
-const SHOWCASE_PRESETS: ShowcasePreset[] = [
-  {
-    shopType: 'GROCERY',
-    tabLabel: 'Kirana',
-    shopName: 'Sharma Kirana Store',
-    invoiceNo: 'SKS/2627/000042',
-    items: [
-      { name: 'Whole Wheat Atta 5kg', meta: '2 PAC × ₹265.00 · Exp Jun 27', amount: '₹513.44' },
-      { name: 'Detergent Powder 1kg', meta: '1 PAC × ₹120.00 · Disc ₹10', amount: '₹106.56' },
-    ],
-    total: '₹620.00',
-    gstSummary: 'CGST ₹20.36 · SGST ₹20.34',
-    alertText: 'Low: 6 left · Sunflower Oil',
-    upiAmount: '₹620.00',
-    modeTag: 'Expiry & Loose Wt.',
-  },
-  {
-    shopType: 'APPAREL',
-    tabLabel: 'Fashion',
-    shopName: 'Rang Fashion Boutique',
-    invoiceNo: 'RNG/2627/000018',
-    items: [
-      { name: 'Cotton Kurta Indigo M', meta: '1 NOS · Size M · Women', amount: '₹899.00' },
-      { name: 'Printed Dupatta', meta: '1 NOS · Free · Multi', amount: '₹449.00' },
-    ],
-    total: '₹1,348.00',
-    gstSummary: 'CGST ₹32.10 · SGST ₹32.10',
-    alertText: 'Low: 6 left · Kurta Maroon M',
-    upiAmount: '₹1,348.00',
-    modeTag: 'Size, Colour & Labels',
-  },
-  {
-    shopType: 'ELECTRONICS',
-    tabLabel: 'Electronics',
-    shopName: 'Volt Electronics Hub',
-    invoiceNo: 'VLT/2627/000009',
-    items: [
-      { name: 'Smartphone 5G 128GB', meta: '1 NOS · IMEI captured · 12m', amount: '₹12,999.00' },
-      { name: 'Fast Charger 33W', meta: '1 NOS · 6m warranty', amount: '₹799.00' },
-    ],
-    total: '₹13,798.00',
-    gstSummary: 'CGST ₹1,052.39 · SGST ₹1,052.39',
-    alertText: 'Serial tracked · 1/1 verified',
-    upiAmount: '₹13,798.00',
-    modeTag: 'IMEI & Warranty',
-  },
-];
-
-interface DemoCard {
+interface DemoStoreSpec {
   shopType: DemoShopType;
-  title: string;
+  storeName: string;
+  statusTag: string;
   summary: string;
   badges: string[];
+  tagClass: string;
+  iconBg: string;
+  buttonClass: string;
   icon: ReactNode;
 }
 
-const DEMO_CARDS: DemoCard[] = [
+const DEMO_STORES: DemoStoreSpec[] = [
   {
     shopType: 'GROCERY',
-    title: 'Kirana Store',
-    summary: 'Fast counter billing for staples, pulses, oils, and loose goods.',
+    storeName: 'Sharma Kirana',
+    statusTag: 'Grocery · Live Demo',
+    summary: 'Fast counter billing for staples, pulses, oils, and loose goods with automatic expiry alerts and khata tracking.',
     badges: ['Expiry alerts', 'Loose kg / ltr', 'Udhaar khata'],
-    icon: <Store className="size-6 shrink-0 text-primary" aria-hidden="true" />,
+    tagClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    iconBg: 'bg-emerald-50 border border-emerald-100',
+    buttonClass: 'bg-[#059669] text-white hover:bg-[#047857]',
+    icon: <Store className="size-6 shrink-0 text-[#059669]" aria-hidden="true" />,
   },
   {
     shopType: 'APPAREL',
-    title: 'Fashion Boutique',
-    summary: 'Organise garments by style code with printable barcode hang-tags.',
+    storeName: 'Rang Boutique',
+    statusTag: 'Apparel · Live Demo',
+    summary: 'Organise garments by style code, clone size and colour variants in seconds, and print crisp Code-128 hang-tags.',
     badges: ['Size & colour', 'Variant clone', 'Code-128 labels'],
-    icon: <Shirt className="size-6 shrink-0 text-primary" aria-hidden="true" />,
+    tagClass: 'bg-blue-50 text-[#1740b8] border-blue-200',
+    iconBg: 'bg-blue-50 border border-blue-100',
+    buttonClass: 'bg-[#1740b8] text-white hover:bg-[#12338f]',
+    icon: <Shirt className="size-6 shrink-0 text-[#1740b8]" aria-hidden="true" />,
   },
   {
     shopType: 'ELECTRONICS',
-    title: 'Electronics Shop',
-    summary: 'Capture unique IMEI or serial numbers and warranty periods per bill.',
+    storeName: 'Volt Electronics',
+    statusTag: 'Electronics · Live Demo',
+    summary: 'Capture unique IMEI or serial numbers per invoice line, attach warranty months, and export GST-ready summaries.',
     badges: ['Serial / IMEI', 'Warranty months', 'GST summary'],
-    icon: <Smartphone className="size-6 shrink-0 text-primary" aria-hidden="true" />,
+    tagClass: 'bg-sky-50 text-sky-800 border-sky-200',
+    iconBg: 'bg-sky-50 border border-sky-100',
+    buttonClass: 'bg-[#0f1b2d] text-white hover:bg-[#1e2f48]',
+    icon: <Smartphone className="size-6 shrink-0 text-sky-700" aria-hidden="true" />,
   },
 ];
 
@@ -117,68 +101,29 @@ const HOW_IT_WORKS = [
   {
     step: '01',
     title: 'Configure your shop',
-    body: 'Choose Kirana, Fashion, Electronics, or General. Forms, units, categories, and receipt headers adapt automatically.',
-    icon: <SlidersHorizontal className="size-5 text-primary" aria-hidden="true" />,
+    body: 'Choose Kirana, Apparel, Electronics, or General. Forms, units, categories, and receipt headers adapt automatically.',
+    icon: <SlidersHorizontal className="size-5 text-[#1740b8]" aria-hidden="true" />,
   },
   {
     step: '02',
     title: 'Rapid scan & stock-take',
     body: 'Use any USB barcode scanner or your phone camera. Add compressed WebP photos and print Code-128 labels in seconds.',
-    icon: <ScanBarcode className="size-5 text-primary" aria-hidden="true" />,
+    icon: <ScanBarcode className="size-5 text-[#059669]" aria-hidden="true" />,
   },
   {
     step: '03',
     title: 'Fast billing & WhatsApp bills',
     body: 'Show exact-amount UPI QRs, track customer udhaar ledgers, and share mobile-ready GST receipts over WhatsApp.',
-    icon: <ReceiptText className="size-5 text-primary" aria-hidden="true" />,
+    icon: <ReceiptText className="size-5 text-[#1740b8]" aria-hidden="true" />,
   },
 ];
-
-/** Crisp stylized QR matrix SVG (pure inline SVG, no external image/script). */
-function MiniQrSvg() {
-  return (
-    <svg viewBox="0 0 29 29" className="size-16 shrink-0 rounded bg-surface p-1 text-ink" aria-hidden="true">
-      <rect x="0" y="0" width="9" height="9" fill="currentColor" />
-      <rect x="2" y="2" width="5" height="5" fill="#ffffff" />
-      <rect x="3" y="3" width="3" height="3" fill="currentColor" />
-      <rect x="20" y="0" width="9" height="9" fill="currentColor" />
-      <rect x="22" y="2" width="5" height="5" fill="#ffffff" />
-      <rect x="23" y="3" width="3" height="3" fill="currentColor" />
-      <rect x="0" y="20" width="9" height="9" fill="currentColor" />
-      <rect x="2" y="22" width="5" height="5" fill="#ffffff" />
-      <rect x="3" y="23" width="3" height="3" fill="currentColor" />
-      <rect x="11" y="2" width="2" height="2" fill="currentColor" />
-      <rect x="15" y="2" width="3" height="2" fill="currentColor" />
-      <rect x="11" y="6" width="4" height="2" fill="currentColor" />
-      <rect x="17" y="6" width="2" height="4" fill="currentColor" />
-      <rect x="2" y="11" width="3" height="2" fill="currentColor" />
-      <rect x="7" y="11" width="5" height="2" fill="currentColor" />
-      <rect x="14" y="11" width="2" height="5" fill="currentColor" />
-      <rect x="18" y="11" width="4" height="2" fill="currentColor" />
-      <rect x="24" y="11" width="5" height="2" fill="currentColor" />
-      <rect x="0" y="15" width="2" height="3" fill="currentColor" />
-      <rect x="4" y="15" width="6" height="2" fill="currentColor" />
-      <rect x="11" y="17" width="3" height="3" fill="currentColor" />
-      <rect x="18" y="15" width="3" height="3" fill="currentColor" />
-      <rect x="23" y="15" width="3" height="2" fill="currentColor" />
-      <rect x="27" y="15" width="2" height="4" fill="currentColor" />
-      <rect x="11" y="22" width="2" height="5" fill="currentColor" />
-      <rect x="15" y="20" width="4" height="2" fill="currentColor" />
-      <rect x="15" y="24" width="3" height="5" fill="currentColor" />
-      <rect x="21" y="21" width="3" height="3" fill="currentColor" />
-      <rect x="25" y="22" width="4" height="2" fill="currentColor" />
-      <rect x="20" y="26" width="4" height="3" fill="currentColor" />
-      <rect x="26" y="26" width="3" height="3" fill="currentColor" />
-    </svg>
-  );
-}
 
 export function LandingPage() {
   const navigate = useNavigate();
   const [loadingType, setLoadingType] = useState<DemoShopType | null>(null);
-  const [activePreset, setActivePreset] = useState<DemoShopType>('GROCERY');
-
-  const preset = SHOWCASE_PRESETS.find((p) => p.shopType === activePreset) ?? SHOWCASE_PRESETS[0]!;
+  const [hoveredDemo, setHoveredDemo] = useState<DemoShopType | null>(null);
+  const demosReveal = useScrollReveal();
+  const stepsReveal = useScrollReveal();
 
   const handleDemo = async (shopType: DemoShopType) => {
     setLoadingType(shopType);
@@ -192,228 +137,309 @@ export function LandingPage() {
     }
   };
 
+  const revealClass = (shown: boolean) =>
+    `transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${shown ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0'
+    }`;
+
   return (
-    <div className="space-y-12 pb-6 lg:space-y-16">
-      {/* Hero + Interactive 3D Showcase */}
-      <section className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:items-center lg:gap-12">
-        <div className="min-w-0 space-y-5">
-          <span className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary-soft px-3 py-1 text-sm font-semibold text-primary">
-            <CircleCheck className="size-4 shrink-0" aria-hidden="true" />
-            <span>Zero-hardware retail POS for India</span>
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-[#f8fafc] text-[#0f1b2d]">
+      {/* ═══ SOFT DAYLIGHT HERO BAND ═══ */}
+      <div className="bg-gradient-to-b from-[#eef5ff] via-[#f8fafc] to-[#f8fafc]">
+        {/* Minimal Floating Translucent White Navbar */}
+        <header className="sticky top-0 z-20 mx-auto w-full max-w-6xl px-3 pt-3 sm:px-6 sm:pt-4">
+          <nav
+            aria-label="Primary"
+            className="flex min-w-0 items-center justify-between gap-2 rounded-full border border-slate-200/80 bg-white/80 px-3 py-2 shadow-sm backdrop-blur-md sm:px-5 sm:py-2.5"
+          >
+            <Link
+              to="/"
+              className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-1 text-base font-bold text-[#0f1b2d] sm:gap-2 sm:text-lg"
+            >
+              <img src="/favicon.svg" alt="" className="size-7 rounded-full sm:size-8" />
+              <span>ShopOS</span>
+            </Link>
+
+            <div className="hidden items-center gap-1 md:flex">
+              <a
+                href="#live-demos"
+                className="inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-[#0f1b2d]"
+              >
+                Live Demos
+              </a>
+              <a
+                href="#features"
+                className="inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-[#0f1b2d]"
+              >
+                Features
+              </a>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <Link
+                to="/login"
+                className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3 text-xs font-semibold text-[#0f1b2d] transition-colors hover:bg-slate-100 sm:px-4 sm:text-sm"
+              >
+                Sign in
+              </Link>
+              <Link
+                to="/register"
+                className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full bg-[#1740b8] px-3.5 text-xs font-semibold text-white shadow-sm transition-all duration-200 ease-out hover:-translate-y-0.5 hover:bg-[#12338f] active:translate-y-0 sm:px-5 sm:text-sm"
+              >
+                Create shop
+              </Link>
+            </div>
+          </nav>
+        </header>
+
+        {/* Centralized Editorial Hero */}
+        <section className="mx-auto flex w-full max-w-6xl flex-col items-center px-4 pb-8 pt-10 text-center sm:px-6 sm:pb-10 sm:pt-14">
+          <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-[#dce4f0] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0f1b2d] shadow-xs sm:text-sm">
+            <span className="relative flex size-2.5 shrink-0" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex size-2.5 rounded-full bg-[#059669]" />
+            </span>
+            <span className="truncate sm:whitespace-normal">
+              Universal Retail OS · Built for Indian Shops
+            </span>
           </span>
 
-          <h1 className="text-3xl font-bold tracking-tight text-ink sm:text-4xl lg:text-[2.65rem] lg:leading-[1.12]">
-            One universal retail POS &amp; udhaar platform that adapts to Kirana, Fashion &amp; Electronics shops.
+          <h1 className="mx-auto mt-6 max-w-3xl text-4xl font-bold leading-[1.08] tracking-tight text-[#0f1b2d] sm:text-5xl lg:text-6xl">
+            One clean system to run every shop.
           </h1>
 
-          <p className="max-w-xl text-base leading-relaxed text-muted-ink">
-            Bill in seconds with any phone camera or USB scanner, display exact-amount UPI QRs, prevent overselling atomically, and share clean GST-aware digital receipts on WhatsApp.
+          <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
+            Billing, barcodes, exact UPI QRs, and customer udhaar—automatically tailored for Kirana, Apparel, and Electronics counters with zero extra hardware.
           </p>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+          <div className="mt-7 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
             <Link
               to="/register"
-              className="inline-flex min-h-14 items-center justify-center rounded-control bg-primary px-6 text-base font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#1740b8] px-7 text-base font-semibold text-white shadow-md transition-all duration-200 ease-out hover:-translate-y-0.5 hover:bg-[#12338f] active:translate-y-0 sm:w-auto"
             >
-              Create your shop
+              <span>Create your shop</span>
+              <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
             </Link>
             <a
-              href="#demo-shops"
-              className="inline-flex min-h-14 items-center justify-center gap-2 rounded-control border border-border-strong bg-surface px-6 text-base font-semibold text-ink transition-colors hover:bg-muted"
+              href="#live-demos"
+              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-[#dce4f0] bg-white px-7 text-base font-semibold text-[#0f1b2d] shadow-xs transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-slate-300 hover:bg-slate-50 active:translate-y-0 sm:w-auto"
             >
-              <span>Try demo shops</span>
-              <ArrowDown className="size-4" aria-hidden="true" />
+              <span>Try a live demo</span>
+              <ArrowDown className="size-4 shrink-0" aria-hidden="true" />
             </a>
           </div>
 
-          <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1 text-sm text-muted-ink">
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs font-medium text-slate-600 sm:text-sm">
             <span className="inline-flex items-center gap-1.5">
-              <CircleCheck className="size-4 text-paid" aria-hidden="true" />
+              <CircleCheck className="size-4 text-[#059669]" aria-hidden="true" />
               Cart survives cold starts
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <CircleCheck className="size-4 text-paid" aria-hidden="true" />
+              <CircleCheck className="size-4 text-[#059669]" aria-hidden="true" />
               Role-based PIN switch
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <CircleCheck className="size-4 text-paid" aria-hidden="true" />
+              <CircleCheck className="size-4 text-[#059669]" aria-hidden="true" />
               GSTR-1 working CSVs
             </span>
           </div>
-        </div>
+        </section>
 
-        {/* 3D CSS Interactive Product Showcase */}
-        <div className="min-w-0 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div role="tablist" aria-label="Preview shop mode" className="inline-flex rounded-control border border-border-strong bg-surface p-1">
-              {SHOWCASE_PRESETS.map((tab) => {
-                const selected = tab.shopType === activePreset;
-                return (
-                  <button
-                    key={tab.shopType}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => setActivePreset(tab.shopType)}
-                    className={`min-h-11 rounded-control px-3 text-sm font-semibold transition-colors ${
-                      selected
-                        ? 'bg-tally text-on-tally'
-                        : 'text-ink hover:bg-muted'
-                    }`}
-                  >
-                    {tab.tabLabel}
-                  </button>
-                );
-              })}
-            </div>
-            <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-muted-ink">
-              {preset.modeTag}
-            </span>
-          </div>
+        {/* Centralized Framed Evening 3D Street Viewport inside Bright Daylight SaaS Page */}
+        <section
+          aria-label="Live interactive 3D ShopOS street"
+          className="mx-auto w-full max-w-6xl px-3 pb-12 sm:px-6 sm:pb-16"
+        >
+          <div className="relative h-[400px] w-full overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-b from-[#070b14] via-[#0d1526] to-[#111c33] shadow-2xl ring-1 ring-slate-900/5 sm:h-[480px] lg:h-[540px]">
+            <Suspense
+              fallback={
+                <div
+                  className="h-full w-full bg-gradient-to-b from-[#070b14] via-[#0d1526] to-[#111c33]"
+                  aria-hidden="true"
+                />
+              }
+            >
+              <HeroStage3D
+                highlightedShop={hoveredDemo}
+                onHoverShop={setHoveredDemo}
+                onSelectShop={(shopType) => {
+                  if (loadingType === null) void handleDemo(shopType);
+                }}
+              />
+            </Suspense>
 
-          <div className="showcase-stage relative py-3 lg:px-3">
-            <div className="showcase-card relative rounded-panel border border-border-strong bg-surface p-4 shadow-dialog sm:p-5">
-              {/* Mock POS Top Bar */}
-              <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-ink">{preset.shopName}</p>
-                  <p className="font-mono text-xs text-muted-ink">{preset.invoiceNo}</p>
-                </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-paid-soft px-2.5 py-0.5 text-xs font-semibold text-paid">
-                  <CircleCheck className="size-3.5" aria-hidden="true" />
-                  <span>Live POS</span>
-                </span>
-              </div>
-
-              {/* Mock Bill Lines */}
-              <div className="divide-y divide-border py-2">
-                {preset.items.map((item) => (
-                  <div key={item.name} className="flex items-start justify-between gap-3 py-2.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-ink">{item.name}</p>
-                      <p className="truncate text-xs text-muted-ink">{item.meta}</p>
-                    </div>
-                    <span className="num shrink-0 text-sm font-bold text-ink">{item.amount}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Signature Tally Bar */}
-              <div className="tally rounded-control">
-                <div>
-                  <p className="text-xs text-on-tally/80">To collect</p>
-                  <p className="num text-xs font-medium text-tally-accent">{preset.gstSummary}</p>
-                </div>
-                <span className="num text-2xl font-bold sm:text-3xl">{preset.total}</span>
-              </div>
-
-              {/* Layered Floating Cards */}
-              <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
-                <div className="showcase-float-top flex items-center gap-2 rounded-control border border-low bg-low-soft px-3 py-2 text-xs font-semibold text-low">
-                  <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{preset.alertText}</span>
-                </div>
-                <div className="showcase-float-chip flex items-center justify-center rounded-control border border-return bg-return-soft px-3 py-2 text-xs font-semibold text-return">
-                  <span>GST Auto-Split</span>
-                </div>
-              </div>
-
-              <div className="showcase-float-bottom mt-3 flex items-center justify-between gap-3 rounded-control border border-border bg-canvas p-3">
-                <div className="flex items-center gap-3">
-                  <MiniQrSvg />
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-primary">
-                      <QrCode className="size-3.5" aria-hidden="true" />
-                      <span>Exact UPI QR</span>
-                    </p>
-                    <p className="num text-lg font-bold text-ink">{preset.upiAmount}</p>
-                    <p className="text-xs text-muted-ink">Instant pay &amp; manual verify</p>
-                  </div>
-                </div>
-              </div>
+            {/* Subtle caption pill in bottom corner */}
+            <div className="pointer-events-none absolute bottom-3 left-3 z-10 inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#070b14]/75 px-3.5 py-1.5 text-[11px] font-medium text-slate-200 shadow-lg backdrop-blur-md sm:bottom-4 sm:left-4 sm:text-xs">
+              <span className="size-2 shrink-0 rounded-full bg-amber-400" aria-hidden="true" />
+              <span>
+                {loadingType
+                  ? `Opening ${DEMO_STORES.find((s) => s.shopType === loadingType)?.storeName ?? 'demo'}…`
+                  : 'Click any storefront to launch its live POS demo'}
+              </span>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
-      {/* 3-Step How It Works */}
-      <section className="space-y-4" aria-labelledby="how-heading">
-        <div className="space-y-1">
-          <h2 id="how-heading" className="text-2xl font-bold text-ink">
-            How ShopOS works
-          </h2>
-          <p className="text-sm text-muted-ink">From signup to your first GST receipt in minutes.</p>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-3">
-          {HOW_IT_WORKS.map((item) => (
-            <div key={item.step} className="panel flex flex-col gap-3 p-5">
-              <div className="flex items-center justify-between">
-                <div className="flex size-11 items-center justify-center rounded-control bg-primary-soft">
-                  {item.icon}
-                </div>
-                <span className="num font-mono text-sm font-bold text-muted-ink">{item.step}</span>
-              </div>
-              <h3 className="text-lg font-semibold text-ink">{item.title}</h3>
-              <p className="text-sm leading-relaxed text-muted-ink">{item.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* 3 Demo Shop Cards */}
-      <section id="demo-shops" className="space-y-4" aria-labelledby="demo-heading">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 id="demo-heading" className="text-2xl font-bold text-ink">
-              Try a live demo shop
+      {/* ═══ CLEAN MINIMAL SECTIONS BELOW ═══ */}
+      <main className="mx-auto w-full max-w-6xl space-y-16 px-4 py-10 sm:px-6 lg:space-y-20 lg:py-16">
+        {/* Three Live Demo Storefronts */}
+        <section
+          id="live-demos"
+          ref={demosReveal.ref}
+          className={`scroll-mt-24 space-y-8 ${revealClass(demosReveal.visible)}`}
+          aria-labelledby="demo-heading"
+        >
+          <div className="mx-auto max-w-2xl space-y-2 text-center">
+            <p className="font-mono text-xs font-semibold uppercase tracking-widest text-[#1740b8]">
+              Interactive sandboxes
+            </p>
+            <h2 id="demo-heading" className="text-3xl font-bold tracking-tight text-[#0f1b2d] sm:text-4xl">
+              Three live demo storefronts
             </h2>
-            <p className="text-sm text-muted-ink">
+            <p className="text-sm text-slate-600 sm:text-base">
               One click signs in as the shop owner. Shared demo data resets every 6 hours.
             </p>
-          </div>
-          <p className="rounded-control bg-muted px-3 py-1.5 text-xs font-medium text-muted-ink">
-            Demo PINs: Owner <strong>1111</strong> · Manager <strong>2222</strong> · Cashier <strong>3333</strong>
-          </p>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-3">
-          {DEMO_CARDS.map((card) => (
-            <div key={card.shopType} className="panel flex flex-col justify-between gap-4 p-5">
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex size-11 shrink-0 items-center justify-center rounded-control bg-primary-soft">
-                    {card.icon}
-                  </div>
-                  <h3 className="text-lg font-bold text-ink">{card.title}</h3>
-                </div>
-                <p className="text-sm leading-relaxed text-muted-ink">{card.summary}</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {card.badges.map((badge) => (
-                    <span
-                      key={badge}
-                      className="rounded-full border border-border bg-canvas px-2.5 py-0.5 text-xs font-semibold text-ink"
-                    >
-                      {badge}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <Button
-                variant="primary"
-                size="lg"
-                fullWidth
-                loading={loadingType === card.shopType}
-                disabled={loadingType !== null && loadingType !== card.shopType}
-                onClick={() => void handleDemo(card.shopType)}
-              >
-                Open {card.title}
-              </Button>
+            <div className="pt-1">
+              <p className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-full border border-[#dce4f0] bg-white px-4 py-1.5 text-xs font-medium text-slate-600">
+                <span>Demo PINs:</span>
+                <span>Owner <strong className="text-[#0f1b2d]">1111</strong></span>
+                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span>Manager <strong className="text-[#0f1b2d]">2222</strong></span>
+                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span>Cashier <strong className="text-[#0f1b2d]">3333</strong></span>
+              </p>
             </div>
-          ))}
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-3">
+            {DEMO_STORES.map((store) => {
+              const isLoading = loadingType === store.shopType;
+              const isDimmed = loadingType !== null && !isLoading;
+              return (
+                <article
+                  key={store.shopType}
+                  onMouseEnter={() => setHoveredDemo(store.shopType)}
+                  onMouseLeave={() => setHoveredDemo((curr) => (curr === store.shopType ? null : curr))}
+                  className="flex flex-col justify-between gap-6 rounded-2xl border border-[#dce4f0] bg-white p-6 shadow-xs transition-all duration-200 ease-out hover:-translate-y-1 hover:border-slate-300 hover:shadow-lg"
+                >
+                  <div className="space-y-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ${store.iconBg}`}>
+                        {store.icon}
+                      </div>
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${store.tagClass}`}
+                      >
+                        {store.statusTag}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      <h3 className="text-xl font-bold text-[#0f1b2d]">{store.storeName}</h3>
+                      <p className="text-sm leading-relaxed text-slate-600">{store.summary}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {store.badges.map((badge) => (
+                        <span
+                          key={badge}
+                          className="rounded-full border border-[#dce4f0] bg-[#f8fafc] px-2.5 py-1 text-xs font-medium text-slate-700"
+                        >
+                          {badge}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isDimmed || isLoading}
+                    onClick={() => void handleDemo(store.shopType)}
+                    className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold shadow-xs transition-all duration-200 ease-out active:translate-y-0 disabled:opacity-60 ${store.buttonClass}`}
+                  >
+                    {isLoading ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                        <span>Opening {store.storeName}…</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Open {store.storeName}</span>
+                        <ArrowRight className="size-4" aria-hidden="true" />
+                      </>
+                    )}
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* How ShopOS Works (3 Minimal Steps) */}
+        <section
+          id="features"
+          ref={stepsReveal.ref}
+          className={`scroll-mt-24 space-y-8 ${revealClass(stepsReveal.visible)}`}
+          aria-labelledby="how-heading"
+        >
+          <div className="mx-auto max-w-2xl space-y-2 text-center">
+            <p className="font-mono text-xs font-semibold uppercase tracking-widest text-[#059669]">
+              Zero-hardware setup
+            </p>
+            <h2 id="how-heading" className="text-3xl font-bold tracking-tight text-[#0f1b2d] sm:text-4xl">
+              How ShopOS works
+            </h2>
+            <p className="text-sm text-slate-600 sm:text-base">
+              From signup to your first GST receipt in minutes—right from your phone or laptop.
+            </p>
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-3">
+            {HOW_IT_WORKS.map((item) => (
+              <article
+                key={item.step}
+                className="flex flex-col gap-4 rounded-2xl border border-[#dce4f0] bg-white p-6 shadow-xs transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex size-11 items-center justify-center rounded-xl border border-[#dce4f0] bg-[#eef5ff]">
+                    {item.icon}
+                  </div>
+                  <span className="num font-mono text-sm font-bold text-slate-400">{item.step}</span>
+                </div>
+                <div className="space-y-1.5">
+                  <h3 className="text-lg font-bold text-[#0f1b2d]">{item.title}</h3>
+                  <p className="text-sm leading-relaxed text-slate-600">{item.body}</p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      {/* Clean Centered Daylight Footer */}
+      <footer className="border-t border-[#dce4f0] bg-white">
+        <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-center gap-4 px-4 py-8 text-center text-sm text-slate-600 sm:px-6">
+          <div className="flex items-center gap-2 font-bold text-[#0f1b2d]">
+            <img src="/favicon.svg" alt="" className="size-7 rounded-full" />
+            <span>ShopOS</span>
+          </div>
+          <p className="max-w-md text-xs text-slate-500 sm:text-sm">
+            Universal retail POS, barcode labels, exact UPI QRs, and udhaar ledgers for Indian shops.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1">
+            <a href="#live-demos" className="inline-flex min-h-11 items-center font-medium text-slate-700 hover:text-[#1740b8]">
+              Live Demos
+            </a>
+            <a href="#features" className="inline-flex min-h-11 items-center font-medium text-slate-700 hover:text-[#1740b8]">
+              Features
+            </a>
+            <Link to="/login" className="inline-flex min-h-11 items-center font-medium text-slate-700 hover:text-[#1740b8]">
+              Sign in
+            </Link>
+            <Link to="/register" className="inline-flex min-h-11 items-center font-semibold text-[#1740b8] hover:text-[#12338f]">
+              Create shop
+            </Link>
+          </div>
         </div>
-      </section>
+      </footer>
     </div>
   );
 }

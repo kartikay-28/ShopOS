@@ -10,9 +10,12 @@ const lazyPage = <T extends Record<string, unknown>>(load: () => Promise<T>, key
 
 export const router = createBrowserRouter([
   {
+    path: '/',
+    lazy: lazyPage(() => import('@/features/session/LandingPage'), 'LandingPage'),
+  },
+  {
     element: <PublicLayout />,
     children: [
-      { path: '/', lazy: lazyPage(() => import('@/features/session/LandingPage'), 'LandingPage') },
       { path: '/login', lazy: lazyPage(() => import('@/features/session/LoginPage'), 'LoginPage') },
       { path: '/register', lazy: lazyPage(() => import('@/features/session/RegisterPage'), 'RegisterPage') },
     ],
