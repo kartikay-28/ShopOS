@@ -81,9 +81,9 @@ export function SearchBox({
 
   return (
     <>
-      <div className="relative">
-        <div className="flex gap-2">
-          <div className="relative flex flex-1 items-center">
+      <div className="relative w-full min-w-0">
+        <div className="flex w-full min-w-0 gap-2">
+          <div className="relative flex min-w-0 flex-1 items-center">
             <Search className="pointer-events-none absolute left-3 size-4 text-muted-ink" aria-hidden="true" />
             <input
               ref={inputRef}
@@ -100,7 +100,7 @@ export function SearchBox({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              className="control pl-9 pr-10"
+              className="control w-full min-w-0 pl-9 pr-10"
             />
             <span className="keycap pointer-events-none absolute right-2.5 text-muted-ink">/</span>
           </div>

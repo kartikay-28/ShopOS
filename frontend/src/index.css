@@ -116,6 +116,20 @@
   .scanner-overlay label { display: flex; flex-direction: column; gap: 0.25rem; width: 100%; max-width: 32rem; }
   .scanner-overlay :is(input, select) { background: var(--color-surface); color: var(--color-ink); border-radius: var(--radius-control); padding: 0 0.75rem; }
   .scanner-overlay button { width: 100%; max-width: 32rem; background: var(--color-surface); color: var(--color-ink); border-radius: var(--radius-control); font-weight: 600; }
+
+  /* Landing page pure CSS 3D interactive showcase */
+  .showcase-stage { perspective: 1200px; }
+  .showcase-card {
+    transform-style: preserve-3d;
+    transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 420ms ease;
+  }
+  @media (min-width: 1024px) {
+    .showcase-card { transform: rotateY(-10deg) rotateX(4deg); }
+    .showcase-stage:hover .showcase-card { transform: rotateY(-2deg) rotateX(1deg) translateY(-4px); }
+    .showcase-float-top { transform: translateZ(36px); }
+    .showcase-float-bottom { transform: translateZ(44px); }
+    .showcase-float-chip { transform: translateZ(28px); }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

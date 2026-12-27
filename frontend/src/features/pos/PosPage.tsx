@@ -281,9 +281,9 @@ export function PosPage() {
   const grandTotal = calc.totals?.grandTotal ?? 0;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,55%)_minmax(420px,45%)]">
+    <div className="grid w-full min-w-0 max-w-full gap-4 pb-20 lg:grid-cols-[minmax(0,55%)_minmax(420px,45%)] lg:pb-0">
       {/* Left pane: Search + categories + tiles */}
-      <section className="space-y-3" aria-label="Product lookup">
+      <section className="w-full min-w-0 max-w-full space-y-3" aria-label="Product lookup">
         <SearchBox
           inputRef={searchRef}
           catalog={catalog}
@@ -293,7 +293,7 @@ export function PosPage() {
           onQueryChange={setSearchHasText}
         />
 
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="flex w-full min-w-0 max-w-full gap-2 overflow-x-auto pb-1">
           {['', ...shop.configJson.categories].map((cat) => (
             <button
               key={cat || '__all'}
@@ -311,7 +311,7 @@ export function PosPage() {
           ))}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4">
           {visibleTiles.map((p) => {
             const img = thumbnailUrl(p.imageUrl);
             return (
@@ -320,7 +320,7 @@ export function PosPage() {
                 type="button"
                 disabled={isFrozen}
                 onClick={() => addProduct(p)}
-                className="panel flex flex-col overflow-hidden text-left transition-colors hover:border-primary disabled:opacity-60"
+                className="panel flex w-full min-w-0 flex-col overflow-hidden text-left transition-colors hover:border-primary disabled:opacity-60"
               >
                 <div className="flex aspect-square w-full items-center justify-center overflow-hidden bg-muted">
                   {img ? (
@@ -329,9 +329,9 @@ export function PosPage() {
                     <Package className="size-8 text-muted-ink" aria-hidden="true" />
                   )}
                 </div>
-                <div className="flex flex-1 flex-col justify-between gap-1 p-2">
-                  <p className="line-clamp-2 text-sm font-semibold text-ink">{p.name}</p>
-                  <div className="flex items-center justify-between gap-1">
+                <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 p-2">
+                  <p className="line-clamp-2 min-w-0 break-words text-sm font-semibold text-ink">{p.name}</p>
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-1">
                     <span className="num text-sm font-bold text-primary">{formatINR(p.sellingPrice)}</span>
                     {p.stockQty === 0 && <StatusBadge tone="out" label="Out" />}
                   </div>
@@ -343,7 +343,7 @@ export function PosPage() {
       </section>
 
       {/* Right pane: Cart OR Frozen cart recovery */}
-      <section className="space-y-3" aria-label="Current bill">
+      <section className="w-full min-w-0 max-w-full space-y-3" aria-label="Current bill">
         {isFrozen && cartState.pending ? (
           <div className="panel space-y-4 border-2 border-low bg-low-soft p-5" role="alert">
             <div className="flex items-start gap-3 text-low">

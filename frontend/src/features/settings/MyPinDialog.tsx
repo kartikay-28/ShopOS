@@ -6,7 +6,7 @@ import { Button } from '@/components/Button';
 import { Dialog } from '@/components/Dialog';
 import { Field } from '@/components/Field';
 import { toast } from '@/components/Toast';
-import { sessionStore } from '@/features/session/sessionStore';
+import { sessionStore, updateMe } from '@/features/session/sessionStore';
 
 const DEMO_REASON = 'Not available in the demo shop';
 
@@ -28,6 +28,9 @@ export function MyPinDialog({ open, onClose }: { open: boolean; onClose: () => v
     setError(null);
     try {
       await authApi.updateOwnPin({ pin });
+      if (session) {
+        updateMe({ user: { ...session.user, hasPin: true }, shop: session.shop });
+      }
       toast.success('PIN updated');
       setPin('');
       onClose();
