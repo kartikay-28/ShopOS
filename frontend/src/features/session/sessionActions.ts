@@ -3,13 +3,14 @@ import { authApi } from '@/api/endpoints';
 import { openCart } from '@/features/cart/cartStore';
 import type { AuthResponse, LoginRequest, PinSwitchRequest, RegisterRequest } from '@/types/api';
 import type { ShopType } from '@/types/enums';
-import { sessionStore, setSession, signOut } from './sessionStore';
+import { sessionStore, setSession, signOut, unlockCounter } from './sessionStore';
 
 /** Cached data (cost prices above all) must never survive a change of user. The cart does. */
 async function adopt(auth: AuthResponse): Promise<AuthResponse> {
   await queryClient.cancelQueries();
   queryClient.clear();
   setSession(auth);
+  unlockCounter();
   openCart(auth.shop.id);
   return auth;
 }

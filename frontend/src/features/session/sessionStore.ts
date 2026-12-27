@@ -3,6 +3,7 @@ import type { AuthResponse, MeResponse, ShopResponse, UserResponse } from '@/typ
 
 export interface Session { token: string; expiresAt: string; user: UserResponse; shop: ShopResponse }
 const KEY = 'shopos.session.v1';
+export const LOCKED_KEY = 'shopos.locked.v1';
 
 function read(): Session | null {
   try {
@@ -15,15 +16,32 @@ function read(): Session | null {
   }
 }
 
-export const sessionStore = createStore<{ session: Session | null; expired: boolean }>(() => ({
-  session: read(),
+function readLocked(hasSession: boolean): boolean {
+  if (!hasSession) return false;
+  try {
+    return localStorage.getItem(LOCKED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+const initialSession = read();
+
+export const sessionStore = createStore<{ session: Session | null; expired: boolean; locked: boolean }>(() => ({
+  session: initialSession,
   expired: false,
+  locked: readLocked(Boolean(initialSession)),
 }));
 
-function save(session: Session | null, expired = false): void {
-  if (session) localStorage.setItem(KEY, JSON.stringify(session));
-  else localStorage.removeItem(KEY);
-  sessionStore.setState({ session, expired });
+function save(session: Session | null, expired = false, locked?: boolean): void {
+  if (session) {
+    localStorage.setItem(KEY, JSON.stringify(session));
+  } else {
+    localStorage.removeItem(KEY);
+    localStorage.removeItem(LOCKED_KEY);
+  }
+  const nextLocked = session ? (locked ?? sessionStore.getState().locked) : false;
+  sessionStore.setState({ session, expired, locked: nextLocked });
 }
 
 export const setSession = (auth: AuthResponse): void =>
@@ -39,13 +57,34 @@ export function updateShop(shop: ShopResponse): void {
   if (s) save({ ...s, shop });
 }
 
-/** Removes credentials only. The cart lives under its own per-shop key and is not touched. */
-export const expireSession = (): void => save(null, true);
-export const signOut = (): void => save(null);
+export function lockCounter(): void {
+  if (!sessionStore.getState().session) return;
+  localStorage.setItem(LOCKED_KEY, 'true');
+  sessionStore.setState({ locked: true });
+}
 
-// Another tab signed in, switched user or signed out.
+export function unlockCounter(): void {
+  localStorage.removeItem(LOCKED_KEY);
+  sessionStore.setState({ locked: false });
+}
+
+/** Removes credentials only. The cart lives under its own per-shop key and is not touched. */
+export const expireSession = (): void => save(null, true, false);
+export const signOut = (): void => save(null, false, false);
+
+// Another tab signed in, switched user, locked/unlocked, or signed out.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
-    if (e.key === KEY) sessionStore.setState({ session: read(), expired: false });
+    if (e.key === KEY) {
+      const nextSession = read();
+      sessionStore.setState({
+        session: nextSession,
+        expired: false,
+        locked: readLocked(Boolean(nextSession)),
+      });
+    } else if (e.key === LOCKED_KEY) {
+      const hasSession = Boolean(sessionStore.getState().session);
+      sessionStore.setState({ locked: readLocked(hasSession) });
+    }
   });
 }

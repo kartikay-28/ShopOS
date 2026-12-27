@@ -58,7 +58,7 @@ export function CartTable({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="w-full min-w-0 space-y-2">
       {discountWarning && (
         <p className="flex items-center gap-2 rounded-control border border-low bg-low-soft px-3 py-2 text-sm font-semibold text-low" role="alert">
           <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
@@ -66,7 +66,7 @@ export function CartTable({
         </p>
       )}
 
-      <div className="divide-y divide-border rounded-panel border border-border bg-surface">
+      <div className="w-full min-w-0 divide-y divide-border rounded-panel border border-border bg-surface">
         {lines.map((line) => {
           const product = catalog?.byId.get(line.productId);
           const result = lineResults.get(line.productId);

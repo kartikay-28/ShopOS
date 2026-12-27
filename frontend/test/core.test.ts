@@ -115,3 +115,49 @@ describe('submitCheckout', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('sessionStore counter lock', () => {
+  it('persists locked state in localStorage and clears it on unlock or signOut', async () => {
+    const { LOCKED_KEY, lockCounter, sessionStore, setSession, signOut, unlockCounter } =
+      await import('@/features/session/sessionStore');
+    const auth = {
+      token: 'tok-1',
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      user: {
+        id: 'u1', fullName: 'Owner', phone: '9876543210', role: 'OWNER' as const,
+        isActive: true, hasPin: true, lastLoginAt: null, createdAt: '2026-12-01T00:00:00Z',
+      },
+      shop: {
+        id: 's1', name: 'Test Shop', shopType: 'GROCERY' as const, phone: null, addressLine: null,
+        city: null, stateCode: '27', pincode: null, gstRegistrationType: 'UNREGISTERED' as const,
+        gstin: null, upiId: null, upiPayeeName: null, invoicePrefix: 'TS',
+        configJson: {
+          schemaVersion: 1,
+          features: { trackExpiry: true, trackSizeColor: false, trackWarranty: false, trackSerialNumbers: false, allowFractionalQty: true },
+          productAttributes: [],
+          categories: ['Staples'],
+          defaults: { unit: 'NOS' as const, taxRate: 0, taxInclusive: true, lowStockThreshold: 5 },
+          billing: { roundOffToRupee: true, maxCashierDiscountPercent: 5, allowCashierQuickCreate: true, receiptFooter: null },
+        },
+        onboardingCompleted: true,
+        isDemo: false,
+      },
+    };
+
+    setSession(auth);
+    expect(sessionStore.getState().locked).toBe(false);
+    lockCounter();
+    expect(sessionStore.getState().locked).toBe(true);
+    expect(localStorage.getItem(LOCKED_KEY)).toBe('true');
+
+    unlockCounter();
+    expect(sessionStore.getState().locked).toBe(false);
+    expect(localStorage.getItem(LOCKED_KEY)).toBeNull();
+
+    lockCounter();
+    expect(sessionStore.getState().locked).toBe(true);
+    signOut();
+    expect(sessionStore.getState().locked).toBe(false);
+    expect(localStorage.getItem(LOCKED_KEY)).toBeNull();
+  });
+});

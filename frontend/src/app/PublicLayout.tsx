@@ -2,7 +2,7 @@ import { Link, Outlet } from 'react-router';
 
 export function PublicLayout() {
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas text-ink">
+    <div className="flex min-h-dvh w-full max-w-full flex-col overflow-x-clip bg-canvas text-ink">
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
           <Link to="/" className="flex min-h-11 items-center gap-2 text-lg font-bold text-ink">
