@@ -1,9 +1,11 @@
-import { Check, Copy, Loader2, ShieldCheck } from 'lucide-react';
+import { Check, Copy, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { HeroShopType } from '../HeroStage3D';
+import { AuthActionButton } from './AuthActionButton';
 import { runWaapi, useChapterPlayback } from './useChapterPlayback';
 
 interface DeckCardProps {
+  index: number;
   shopType: HeroShopType;
   name: string;
   desc: string;
@@ -192,10 +194,17 @@ function DeckCard(props: DeckCardProps) {
             '--accent-border': props.borderHover,
           } as CSSProperties
         }
-        className="deck-card flex h-full flex-col overflow-hidden rounded-3xl"
+        className="deck-card deck-reveal flex h-full flex-col overflow-hidden rounded-3xl"
       >
-        {/* CSS striped awning matching its 3D storefront */}
-        <div className="deck-awning shrink-0" aria-hidden="true" />
+        {/* CSS striped awning matching its 3D storefront, reversibly unrolled by --deck-p */}
+        <div
+          className="deck-awning shrink-0"
+          style={{
+            transformOrigin: 'top center',
+            transform: `scaleY(clamp(0.18, calc(var(--deck-p, 1) * 1.4 - ${(props.index * 0.16).toFixed(2)}), 1))`,
+          }}
+          aria-hidden="true"
+        />
 
         <div className="relative z-10 flex flex-1 flex-col justify-between gap-5 p-5 sm:p-6">
           <div className="space-y-4">
@@ -209,27 +218,20 @@ function DeckCard(props: DeckCardProps) {
             {props.shopType === 'ELECTRONICS' && <VoltPreview trigger={trigger} />}
           </div>
 
-          <button
-            type="button"
-            disabled={props.blocked || props.loading}
-            aria-busy={props.loading || undefined}
+          <AuthActionButton
+            state={props.loading ? 'pending' : props.error ? 'error' : 'idle'}
+            disabled={props.blocked}
+            idleLabel={props.btnLabel}
+            pendingLabel={`Opening ${props.name}…`}
+            errorLabel={props.btnLabel}
             onPointerDown={props.onPreload}
             onClick={props.onLaunch}
-            className={`inline-flex h-12 min-h-12 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-bold transition-colors ${
+            className={`w-full text-sm font-bold ${
               props.blocked
                 ? 'border border-white/15 bg-[#1e293b] text-[#cbd5e1]'
                 : props.btnStyle
             }`}
-          >
-            {props.loading ? (
-              <>
-                <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden="true" />
-                <span>Opening {props.name}…</span>
-              </>
-            ) : (
-              <span>{props.btnLabel}</span>
-            )}
-          </button>
+          />
         </div>
       </div>
 
@@ -285,7 +287,7 @@ export function DemoCommandDeck({
     copyTimerRef.current = window.setTimeout(() => setCopiedPin(null), 1600);
   };
 
-  const cards: Array<Omit<DeckCardProps, 'loading' | 'blocked' | 'error' | 'onLaunch' | 'onHover' | 'onPreload'>> = [
+  const cards: Array<Omit<DeckCardProps, 'index' | 'loading' | 'blocked' | 'error' | 'onLaunch' | 'onHover' | 'onPreload'>> = [
     {
       shopType: 'GROCERY',
       name: 'Sharma Kirana',
@@ -382,9 +384,10 @@ export function DemoCommandDeck({
         </div>
 
         <div className="mt-7 grid grid-cols-1 gap-5 md:grid-cols-3">
-          {cards.map((c) => (
+          {cards.map((c, idx) => (
             <DeckCard
               key={c.shopType}
+              index={idx}
               {...c}
               loading={loadingDemo === c.shopType}
               blocked={loadingDemo !== null && loadingDemo !== c.shopType}

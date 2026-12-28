@@ -610,7 +610,8 @@ export function HeroStage3D({
     const camera = new THREE.PerspectiveCamera(FOV_DEG, 16 / 9, 0.1, 130);
 
     // 3 lights ONLY (0 PointLights!): Hemi reduced ~20% (1.9 -> 1.52), frontFill reduced ~25% (0.72 -> 0.54)
-    scene.add(new THREE.HemisphereLight(0xcce2ff, 0x45537a, 1.52));
+    const hemiLight = new THREE.HemisphereLight(0xcce2ff, 0x45537a, 1.52);
+    scene.add(hemiLight);
 
     const sunDir = new THREE.DirectionalLight(0xffe0ad, 1.95);
     sunDir.position.set(7, 12, 11);
@@ -1922,9 +1923,14 @@ export function HeroStage3D({
       // Sync DOM CSS vars & text readouts purely from eased scroll progress (ZERO setState!)
       if (isLanding) {
         const copyEl = copyColumnRef?.current;
-        if (copyEl && vw >= 1024 && Math.abs(dollyP - lastWrittenJourneyP) > 0.001) {
-          copyEl.style.opacity = (1 - smoothstep01(dollyP * 1.65)).toFixed(3);
-          copyEl.style.transform = `translate3d(0, ${(-dollyP * 42).toFixed(1)}px, 0)`;
+        if (copyEl) {
+          if (vw < 1024) {
+            copyEl.style.opacity = '';
+            copyEl.style.transform = '';
+          } else if (Math.abs(dollyP - lastWrittenJourneyP) > 0.001) {
+            copyEl.style.opacity = (1 - smoothstep01(dollyP * 1.65)).toFixed(3);
+            copyEl.style.transform = `translate3d(0, ${(-dollyP * 42).toFixed(1)}px, 0)`;
+          }
         }
         const dayFill = document.querySelector<HTMLElement>('[data-day-fill="true"]');
         if (dayFill) dayFill.style.transform = `scaleX(${Math.max(0.04, jp).toFixed(3)})`;
@@ -2108,8 +2114,7 @@ export function HeroStage3D({
       const duskAmt = isLanding ? smoothstep01(p4) : 0;
       const dawnAmt = isLanding && jp > 0.02 ? (1 - smoothstep01(p1 * 1.4)) * 0.35 : 0;
       const warmAfternoon = isLanding ? smoothstep01(p3) * (1 - duskAmt) * 0.28 : 0;
-      const hemiScene = scene.children[0] as THREE.HemisphereLight;
-      hemiScene.intensity = 1.52 - dawnAmt * 0.3 - duskAmt * 0.25 + warmAfternoon * 0.15;
+      hemiLight.intensity = 1.52 - dawnAmt * 0.3 - duskAmt * 0.25 + warmAfternoon * 0.15;
 
       // Update auth reactions smoothing
       authPendingGlow += (pendingTarget - authPendingGlow) * Math.min(1, dt * 8 || 1);
@@ -2359,6 +2364,12 @@ export function HeroStage3D({
         swapTimer = null;
       }
       signTextRef.current = '';
+      scrollTargetY = 0;
+      easedScrollY = 0;
+      lastWrittenJourneyP = -1;
+      lastWrittenChapterP = [-1, -1, -1, -1];
+      lastDeckP = -1;
+      lastFooterP = -1;
       parallaxTargetX = 0;
       parallaxTargetY = 0;
       parallaxX = 0;

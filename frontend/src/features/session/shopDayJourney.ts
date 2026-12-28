@@ -104,9 +104,12 @@ export function computeDayEndCounters(p4: number): DayEndReadout {
 /** Returns 0 (open) .. 1 (fully closed). Baseline hero (jp === 0) is open (0). */
 export function computeShutterClosed(jp: number, p1: number, p4: number): number {
   if (jp <= 0.002) return 0;
-  // Morning: shutter rolls UP from 1 -> 0 over play window
+  // Morning: smoothly roll down across early dolly (0.002..0.06) so it never snaps,
+  // then roll UP from 1 -> 0 over Chapter 1 opening window.
   if (p1 < 0.999) {
-    return 1 - smoothstep01((p1 - 0.1) / 0.52);
+    const closeIn = smoothstep01((jp - 0.002) / 0.058);
+    const openOut = 1 - smoothstep01((p1 - 0.1) / 0.52);
+    return Math.min(closeIn, openOut);
   }
   // Evening close: shutter comes halfway down (0 -> 0.52)
   if (p4 > 0) {

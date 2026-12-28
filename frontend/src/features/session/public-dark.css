@@ -146,17 +146,6 @@ html:has(.public-dark) body {
   transition: opacity 90ms ease-out;
 }
 
-@media (min-width: 1024px) {
-  .public-stage-host {
-    height: 100dvh;
-  }
-  .public-fit .public-stage-host {
-    position: fixed;
-    inset: 0;
-    height: auto;
-  }
-}
-
 /* Floating dark-amber WakingBanner pill */
 .pub-wake-banner {
   position: fixed;
