@@ -1,18 +1,19 @@
-import { CircleAlert, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { CircleAlert, Eye, EyeOff } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useStore } from 'zustand';
 import { isApiError } from '@/api/errors';
 import { messageFor } from '@/api/messages';
+import { AuthActionButton, type AuthButtonState } from './components/AuthActionButton';
 import { usePublicStage } from './components/PublicStageContext';
 import { demoSignIn, signIn } from './sessionActions';
 import { sessionStore } from './sessionStore';
 import type { HeroShopType } from './HeroStage3D';
 
 const DEMO_BTNS: { shopType: HeroShopType; label: string; name: string; dot: string }[] = [
-  { shopType: 'GROCERY', label: 'Kirana', name: 'Sharma Kirana', dot: 'bg-[#10b981]' },
+  { shopType: 'GROCERY', label: 'Kirana', name: 'Sharma Kirana', dot: 'bg-[#22C98A]' },
   { shopType: 'APPAREL', label: 'Boutique', name: 'Rang Boutique', dot: 'bg-[#F0705A]' },
-  { shopType: 'ELECTRONICS', label: 'Volt', name: 'Volt Electronics', dot: 'bg-[#0ea5e9]' },
+  { shopType: 'ELECTRONICS', label: 'Volt', name: 'Volt Electronics', dot: 'bg-[#22D3EE]' },
 ];
 
 export function LoginPage() {
@@ -23,9 +24,8 @@ export function LoginPage() {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [btnState, setBtnState] = useState<AuthButtonState>('idle');
   const [localDemoLoading, setLocalDemoLoading] = useState<HeroShopType | null>(null);
-  const [localSlowWake, setLocalSlowWake] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -45,12 +45,22 @@ export function LoginPage() {
     return () => {
       mountedRef.current = false;
       if (slowTimerRef.current !== null) window.clearTimeout(slowTimerRef.current);
+      stage?.stageHandleRef.current?.setLoginFocusGlow(false);
     };
-  }, []);
+  }, [stage]);
 
   const demoLoading = stage ? stage.loadingDemo : localDemoLoading;
-  const slowWake = (stage?.slowWake ?? false) || localSlowWake;
+  const submitting = btnState === 'pending' || btnState === 'slow' || btnState === 'success';
   const busy = submitting || demoLoading !== null;
+
+  const handleFieldFocus = () => stage?.stageHandleRef.current?.setLoginFocusGlow(true);
+  const handleFieldBlur = () => {
+    window.setTimeout(() => {
+      if (document.activeElement !== phoneRef.current && document.activeElement !== passwordRef.current) {
+        stage?.stageHandleRef.current?.setLoginFocusGlow(false);
+      }
+    }, 0);
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -73,16 +83,16 @@ export function LoginPage() {
       return;
     }
 
-    setSubmitting(true);
-    setLocalSlowWake(false);
+    setBtnState('pending');
     if (slowTimerRef.current !== null) window.clearTimeout(slowTimerRef.current);
     slowTimerRef.current = window.setTimeout(() => {
-      if (mountedRef.current) setLocalSlowWake(true);
+      if (mountedRef.current) setBtnState((s) => (s === 'pending' ? 'slow' : s));
     }, 5000);
 
     try {
       const auth = await signIn({ phone: cleanedPhone, password });
       if (!mountedRef.current) return;
+      setBtnState('success');
       if (auth.user.role === 'OWNER' && !auth.shop.onboardingCompleted) {
         navigate('/onboarding', { replace: true });
       } else {
@@ -90,6 +100,7 @@ export function LoginPage() {
       }
     } catch (err) {
       if (!mountedRef.current) return;
+      setBtnState('error');
       if (isApiError(err, 'INVALID_CREDENTIALS')) {
         setFormError('Mobile number or password is wrong');
       } else if (isApiError(err, 'RATE_LIMITED')) {
@@ -102,15 +113,12 @@ export function LoginPage() {
         window.clearTimeout(slowTimerRef.current);
         slowTimerRef.current = null;
       }
-      if (mountedRef.current) {
-        setLocalSlowWake(false);
-        setSubmitting(false);
-      }
     }
   };
 
   const handleDemo = async (shopType: HeroShopType) => {
     setFormError(null);
+    stage?.setHoveredShop(shopType);
     if (stage) {
       await stage.triggerDemo(shopType);
       return;
@@ -132,14 +140,12 @@ export function LoginPage() {
 
   return (
     <div className="grid w-full flex-1 grid-cols-1 lg:grid-cols-[minmax(380px,40%)_1fr]">
-      {/* Dedicated mobile 3D scene band (200px) cleanly above the form */}
       <div
         data-stage-slot="true"
         className="pointer-events-none h-[200px] w-full shrink-0 lg:hidden"
         aria-hidden="true"
       />
 
-      {/* Left form column — 40% split, same side padding as auth header */}
       <main
         id="main-content"
         className="public-form-col relative z-20 flex flex-col justify-center bg-[#0b1120] px-6 py-6 lg:border-r lg:border-white/10 lg:px-10"
@@ -161,7 +167,7 @@ export function LoginPage() {
 
           <form onSubmit={(e) => void handleSubmit(e)} className="auth-gap flex flex-col gap-4" noValidate>
             <div className="space-y-1.5">
-              <label htmlFor={phoneId} className="block text-sm font-semibold text-[#f8fafc]">
+              <label htmlFor={phoneId} className="block text-sm font-semibold text-[#f8fafc] transition-colors">
                 Mobile number
               </label>
               <div className="pub-phone-group" data-invalid={phoneError ? 'true' : undefined}>
@@ -179,7 +185,12 @@ export function LoginPage() {
                   autoComplete="username"
                   maxLength={10}
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  onFocus={handleFieldFocus}
+                  onBlur={handleFieldBlur}
+                  onChange={(e) => {
+                    setPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
+                    if (btnState === 'error') setBtnState('idle');
+                  }}
                   placeholder="9876543210"
                   aria-invalid={phoneError ? true : undefined}
                   aria-describedby={phoneError ? phoneErrId : undefined}
@@ -195,7 +206,7 @@ export function LoginPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor={passwordId} className="block text-sm font-semibold text-[#f8fafc]">
+              <label htmlFor={passwordId} className="block text-sm font-semibold text-[#f8fafc] transition-colors">
                 Password
               </label>
               <div className="relative flex items-center">
@@ -205,7 +216,12 @@ export function LoginPage() {
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onFocus={handleFieldFocus}
+                  onBlur={handleFieldBlur}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (btnState === 'error') setBtnState('idle');
+                  }}
                   aria-invalid={passwordError ? true : undefined}
                   aria-describedby={passwordError ? passwordErrId : undefined}
                   className="pub-input pr-12"
@@ -237,21 +253,17 @@ export function LoginPage() {
               </p>
             )}
 
-            <button
+            <AuthActionButton
               type="submit"
-              disabled={busy}
-              aria-busy={submitting || undefined}
-              className="inline-flex h-12 min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#f59e0b] px-6 text-[0.9375rem] font-semibold text-[#060913] transition-colors hover:bg-[#fbbf24]"
-            >
-              {submitting && <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden="true" />}
-              <span>{submitting ? 'Signing in…' : 'Sign in'}</span>
-            </button>
-
-            {busy && slowWake && (
-              <p className="text-center text-xs font-medium text-[#fde68a]" role="status">
-                The server is waking up. This can take a few minutes.
-              </p>
-            )}
+              state={btnState}
+              disabled={demoLoading !== null}
+              idleLabel="Sign in"
+              pendingLabel="Checking your details…"
+              slowLabel="Still checking…"
+              successLabel="Opening your counter…"
+              errorLabel="Sign in"
+              className="w-full bg-[#f59e0b] text-[#060913] hover:bg-[#fbbf24]"
+            />
           </form>
 
           <div className="space-y-1 text-sm text-[#94a3b8]">
@@ -282,7 +294,10 @@ export function LoginPage() {
                       stage?.preloadPos();
                     }}
                     onMouseLeave={() => stage?.setHoveredShop(null)}
-                    onPointerDown={() => stage?.preloadPos()}
+                    onPointerDown={() => {
+                      stage?.setHoveredShop(d.shopType);
+                      stage?.preloadPos();
+                    }}
                     onFocus={() => {
                       stage?.setHoveredShop(d.shopType);
                       stage?.preloadPos();
@@ -291,11 +306,7 @@ export function LoginPage() {
                     onClick={() => void handleDemo(d.shopType)}
                     className="inline-flex h-11 min-h-11 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-[#0f172a] px-2 text-xs font-semibold text-[#f8fafc] transition-colors hover:border-white/30 sm:text-sm"
                   >
-                    {loading ? (
-                      <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <span className={`size-2 shrink-0 rounded-full ${d.dot}`} aria-hidden="true" />
-                    )}
+                    <span className={`size-2 shrink-0 rounded-full ${d.dot}`} aria-hidden="true" />
                     <span>{d.label}</span>
                   </button>
                 );
@@ -305,7 +316,6 @@ export function LoginPage() {
         </div>
       </main>
 
-      {/* Right 60% stays transparent so PublicLayout's persistent 3D street shows cleanly */}
       <div className="pointer-events-none hidden lg:block" aria-hidden="true" />
     </div>
   );

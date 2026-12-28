@@ -207,11 +207,21 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxW: number): s
   return lines;
 }
 
+function splitGraphemes(text: string): string[] {
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    const seg = new Intl.Segmenter('en-IN', { granularity: 'grapheme' });
+    return Array.from(seg.segment(text), (s) => s.segment);
+  }
+  return Array.from(text);
+}
+
 function clipEllipsis(ctx: CanvasRenderingContext2D, line: string, maxW: number): string {
   if (ctx.measureText(line).width <= maxW) return line;
-  let cut = line;
-  while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxW) cut = cut.slice(0, -1);
-  return `${cut}…`;
+  const parts = splitGraphemes(line);
+  while (parts.length > 1 && ctx.measureText(`${parts.join('')}…`).width > maxW) {
+    parts.pop();
+  }
+  return `${parts.join('')}…`;
 }
 
 function drawSignCanvas(
