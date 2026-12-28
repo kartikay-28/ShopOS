@@ -1,13 +1,13 @@
 @import "tailwindcss";
 
 @theme {
-  /* brand */
+  /* brand (kept light for internal screens per docs/07-UI-DESIGN-SYSTEM.md) */
   --color-primary: #1740b8;
   --color-primary-hover: #12338f;
   --color-primary-soft: #e6ecfd;
   --color-on-primary: #ffffff;
 
-  /* neutrals */
+  /* neutrals (internal light theme) */
   --color-canvas: #eef1f5;
   --color-surface: #ffffff;
   --color-muted: #e4e9f0;
@@ -31,7 +31,12 @@
 
   --color-focus: #d35400;
 
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
+  /* Shop identity accents */
+  --color-kirana: #10b981;
+  --color-boutique: #e4673f;
+  --color-volt: #0ea5e9;
+
+  --font-sans: "Anek Latin Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
 
   --radius-control: 0.375rem;
@@ -46,6 +51,8 @@
 :root {
   color-scheme: light;
   --touch: 2.75rem;            /* 44px */
+  --header-h: 4rem;            /* 64px */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --z-nav: 20;
   --z-banner: 30;
   --z-scanner: 40;
@@ -54,8 +61,16 @@
 }
 
 @layer base {
-  html { -webkit-text-size-adjust: 100%; }
-  body { background: var(--color-canvas); color: var(--color-ink); font-family: var(--font-sans); }
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-variation-settings: "wdth" 100;
+  }
   :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
   button, [role="button"], input, select, textarea, summary { min-height: var(--touch); }
   input[type="checkbox"], input[type="radio"] { min-height: 0; width: 1.25rem; height: 1.25rem; accent-color: var(--color-primary); }
@@ -116,22 +131,18 @@
   .scanner-overlay label { display: flex; flex-direction: column; gap: 0.25rem; width: 100%; max-width: 32rem; }
   .scanner-overlay :is(input, select) { background: var(--color-surface); color: var(--color-ink); border-radius: var(--radius-control); padding: 0 0.75rem; }
   .scanner-overlay button { width: 100%; max-width: 32rem; background: var(--color-surface); color: var(--color-ink); border-radius: var(--radius-control); font-weight: 600; }
-
-  /* Landing page pure CSS 3D interactive showcase */
-  .showcase-stage { perspective: 1200px; }
-  .showcase-card {
-    transform-style: preserve-3d;
-    transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 420ms ease;
-  }
-  @media (min-width: 1024px) {
-    .showcase-card { transform: rotateY(-10deg) rotateX(4deg); }
-    .showcase-stage:hover .showcase-card { transform: rotateY(-2deg) rotateX(1deg) translateY(-4px); }
-    .showcase-float-top { transform: translateZ(36px); }
-    .showcase-float-bottom { transform: translateZ(44px); }
-    .showcase-float-chip { transform: translateZ(28px); }
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  html { scroll-behavior: auto; }
+  .public-route-enter,
+  .pub-panel-enter,
+  .pub-card-enter,
+  .cart-slide {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .pub-lift { transition: background-color 150ms ease, border-color 150ms ease !important; }
+  .pub-lift:hover, .pub-lift:active { transform: none !important; }
 }

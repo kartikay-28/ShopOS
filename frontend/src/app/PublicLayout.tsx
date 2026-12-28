@@ -1,33 +1,282 @@
-import { Link, Outlet } from 'react-router';
+import { Loader2 } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router';
+import { messageFor } from '@/api/messages';
+import { WakingBanner } from '@/app/WakingBanner';
+import { PublicShell } from '@/features/session/components/PublicShell';
+import { PublicStageContext, type StageHandle } from '@/features/session/components/PublicStageContext';
+import type { HeroShopType } from '@/features/session/HeroStage3D';
+import { demoSignIn } from '@/features/session/sessionActions';
 
-export function PublicLayout() {
-  return (
-    <div className="flex min-h-dvh w-full max-w-full flex-col overflow-x-clip bg-canvas text-ink">
-      <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <Link to="/" className="flex min-h-11 items-center gap-2 text-lg font-bold text-ink">
-            <img src="/favicon.svg" alt="" className="size-8 rounded-control" />
-            <span>ShopOS</span>
-          </Link>
-          <nav className="flex items-center gap-2" aria-label="Account">
+const HeroStage3D = lazy(() =>
+  import('@/features/session/HeroStage3D').then((m) => ({ default: m.HeroStage3D })),
+);
+
+const preloadPos = () => {
+  void import('@/features/pos/PosPage');
+};
+const preloadLogin = () => {
+  void import('@/features/session/LoginPage');
+};
+const preloadRegister = () => {
+  void import('@/features/session/RegisterPage');
+};
+
+/**
+ * Shared dark evening layout owning ONE persistent lazy 3D street canvas
+ * and ONE shared container (max-w-[85rem] px-6 lg:px-10) across /, /login, and /register.
+ */
+export function PublicLayout({ children }: { children?: ReactNode }) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const isLanding = pathname === '/';
+  const isLogin = pathname === '/login';
+  const isRegister = pathname === '/register';
+  const isAuth = isLogin || isRegister;
+  const routeKind: 'landing' | 'login' | 'register' = isRegister
+    ? 'register'
+    : isLogin
+      ? 'login'
+      : 'landing';
+
+  const [registerShopName, setRegisterShopName] = useState('');
+  const [hoveredShop, setHoveredShop] = useState<HeroShopType | null>(null);
+  const [loadingDemo, setLoadingDemo] = useState<HeroShopType | null>(null);
+  const [slowWake, setSlowWake] = useState(false);
+  const [demoError, setDemoError] = useState<Partial<Record<HeroShopType, string>>>({});
+  const [pendingNav, setPendingNav] = useState<'login' | 'register' | null>(null);
+
+  const copyColumnRef = useRef<HTMLElement | null>(null);
+  const heroContainerRef = useRef<HTMLElement | null>(null);
+  const heroBoundsRef = useRef<HTMLElement | null>(null);
+  const signPulseHandlerRef = useRef<(() => void) | null>(null);
+  const stageHandleRef = useRef<StageHandle | null>(null);
+  const prevRouteKindRef = useRef<'landing' | 'login' | 'register'>(routeKind);
+  const slowTimerRef = useRef<number | null>(null);
+  const activePathRef = useRef(pathname);
+  const requestSeqRef = useRef(0);
+
+  const triggerSignPulse = useCallback(() => {
+    signPulseHandlerRef.current?.();
+  }, []);
+
+  // Synchronously restore full auth presentation BEFORE browser paints the next route (covers logo, Back, links, signup).
+  useLayoutEffect(() => {
+    const prev = prevRouteKindRef.current;
+    prevRouteKindRef.current = routeKind;
+    if ((prev === 'register' || prev === 'login') && routeKind !== prev) {
+      if (routeKind === 'landing' || (prev === 'register' && routeKind === 'login')) {
+        stageHandleRef.current?.resetAuthPresentation();
+      }
+    }
+  }, [routeKind]);
+
+  useEffect(() => {
+    activePathRef.current = pathname;
+    if (!isRegister) setRegisterShopName('');
+    setHoveredShop(null);
+    setPendingNav(null);
+    // Keep loadingDemo visible until navigation leaves public routes (when /pos mounts)
+  }, [pathname, isRegister]);
+
+  useEffect(() => {
+    return () => {
+      if (slowTimerRef.current !== null) window.clearTimeout(slowTimerRef.current);
+      requestSeqRef.current += 1;
+    };
+  }, []);
+
+  const triggerDemo = useCallback(
+    async (shopType: HeroShopType) => {
+      if (loadingDemo !== null) return;
+      preloadPos();
+      const seq = ++requestSeqRef.current;
+      const startedOn = activePathRef.current;
+
+      setDemoError((prev) => ({ ...prev, [shopType]: undefined }));
+      setLoadingDemo(shopType);
+      setSlowWake(false);
+      if (slowTimerRef.current !== null) window.clearTimeout(slowTimerRef.current);
+      slowTimerRef.current = window.setTimeout(() => {
+        if (requestSeqRef.current === seq) setSlowWake(true);
+      }, 5000);
+
+      try {
+        await demoSignIn(shopType);
+        if (requestSeqRef.current === seq && activePathRef.current === startedOn) {
+          // Intentionally keep loadingDemo active until /pos renders and unmounts PublicLayout!
+          navigate('/pos', { replace: true });
+        } else if (requestSeqRef.current === seq) {
+          if (slowTimerRef.current !== null) {
+            window.clearTimeout(slowTimerRef.current);
+            slowTimerRef.current = null;
+          }
+          setSlowWake(false);
+          setLoadingDemo(null);
+        }
+      } catch (e) {
+        if (requestSeqRef.current === seq) {
+          if (slowTimerRef.current !== null) {
+            window.clearTimeout(slowTimerRef.current);
+            slowTimerRef.current = null;
+          }
+          setSlowWake(false);
+          setLoadingDemo(null);
+          setDemoError((prev) => ({ ...prev, [shopType]: messageFor(e) }));
+        }
+      }
+    },
+    [loadingDemo, navigate],
+  );
+
+  const handleAnchor = (e: MouseEvent<HTMLAnchorElement>, id: string) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    e.preventDefault();
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  // One shared container everywhere (header, hero, chapters, footer, AND auth headers)
+  // Mobile (<1024px): flex justify-between so ShopOS + right buttons never touch or drift mid-bar
+  // Desktop (>=1024px): 1fr auto 1fr grid so links stay dead-center and logo never jumps across pages
+  const headerNode = (
+    <header className="w-full">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-full focus:bg-[#f59e0b] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[#060913]"
+      >
+        Skip to content
+      </a>
+      <nav
+        aria-label="Primary"
+        className="mx-auto flex h-16 w-full max-w-[85rem] min-w-0 items-center justify-between gap-2 px-6 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-10"
+      >
+        <Link
+          to="/"
+          className="inline-flex min-h-11 shrink-0 items-center justify-self-start gap-2 rounded-full pr-2 text-lg font-bold tracking-tight text-[#f8fafc]"
+        >
+          <img src="/favicon.svg" alt="" width={28} height={28} className="size-7 rounded-lg" />
+          <span>ShopOS</span>
+        </Link>
+
+        <div className="hidden items-center justify-center gap-1 justify-self-center lg:flex">
+          {isLanding && (
+            <>
+              <a
+                href="#how-it-works"
+                onClick={(e) => handleAnchor(e, 'how-it-works')}
+                className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3.5 text-sm font-medium text-[#cbd5e1] transition-colors hover:bg-white/10 hover:text-[#f8fafc]"
+              >
+                How it works
+              </a>
+              <a
+                href="#live-demos"
+                onClick={(e) => handleAnchor(e, 'live-demos')}
+                className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3.5 text-sm font-medium text-[#cbd5e1] transition-colors hover:bg-white/10 hover:text-[#f8fafc]"
+              >
+                Live demos
+              </a>
+            </>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 justify-self-end sm:gap-2">
+          {!isLogin && (
             <Link
               to="/login"
-              className="inline-flex min-h-11 items-center rounded-control border border-border-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-muted"
+              aria-busy={pendingNav === 'login' || undefined}
+              onMouseEnter={preloadLogin}
+              onFocus={preloadLogin}
+              onClick={() => setPendingNav('login')}
+              className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm font-semibold text-[#f8fafc] transition-colors hover:bg-white/10 sm:px-4"
             >
-              Sign in
+              {pendingNav === 'login' && <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />}
+              <span>Sign in</span>
             </Link>
+          )}
+          {!isRegister && (
             <Link
               to="/register"
-              className="hidden min-h-11 items-center rounded-control bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover sm:inline-flex"
+              aria-busy={pendingNav === 'register' || undefined}
+              onMouseEnter={preloadRegister}
+              onFocus={preloadRegister}
+              onClick={() => setPendingNav('register')}
+              className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#f59e0b] px-4 text-sm font-semibold text-[#060913] transition-colors hover:bg-[#fbbf24] sm:px-5"
             >
-              Create shop
+              {pendingNav === 'register' && <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />}
+              <span>Create shop</span>
             </Link>
-          </nav>
+          )}
         </div>
-      </header>
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 lg:py-10">
-        <Outlet />
-      </main>
-    </div>
+      </nav>
+    </header>
+  );
+
+  const stageNode = (
+    <Suspense
+      fallback={
+        <div
+          className="h-full w-full"
+          style={{
+            background:
+              'radial-gradient(ellipse 68% 50% at 72% 72%, rgba(245,184,31,0.18), rgba(6,9,19,0) 70%), linear-gradient(180deg, #060913 0%, #0b1120 100%)',
+          }}
+          aria-hidden="true"
+        />
+      }
+    >
+      <HeroStage3D
+        route={routeKind}
+        signText={registerShopName}
+        highlightedShop={hoveredShop}
+        loadingShop={loadingDemo}
+        onHoverShop={setHoveredShop}
+        onStoreHoverPreload={preloadPos}
+        onStoreSelect={(shop) => void triggerDemo(shop)}
+        signPulseHandlerRef={signPulseHandlerRef}
+        stageHandleRef={stageHandleRef}
+        copyColumnRef={copyColumnRef}
+        heroContainerRef={heroContainerRef}
+        heroBoundsRef={heroBoundsRef}
+      />
+    </Suspense>
+  );
+
+  return (
+    <PublicStageContext.Provider
+      value={{
+        registerShopName,
+        setRegisterShopName,
+        triggerSignPulse,
+        signPulseHandlerRef,
+        stageHandleRef,
+        hoveredShop,
+        setHoveredShop,
+        loadingDemo,
+        setLoadingDemo,
+        slowWake,
+        setSlowWake,
+        demoError,
+        triggerDemo,
+        preloadPos,
+        preloadLogin,
+        preloadRegister,
+        copyColumnRef,
+        heroContainerRef,
+        heroBoundsRef,
+      }}
+    >
+      <PublicShell
+        banner={<WakingBanner variant="public" />}
+        header={headerNode}
+        stage={stageNode}
+        routeKey={routeKind}
+        fit={isAuth}
+      >
+        <Suspense fallback={<div className="min-h-[60dvh] w-full" aria-hidden="true" />}>
+          {children ?? <Outlet />}
+        </Suspense>
+      </PublicShell>
+    </PublicStageContext.Provider>
   );
 }
