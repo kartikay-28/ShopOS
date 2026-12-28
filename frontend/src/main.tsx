@@ -1,3 +1,4 @@
+import '@fontsource-variable/anek-latin/wdth.css';
 import './index.css';
 import './features/labels/labels.css';
 import { StrictMode } from 'react';

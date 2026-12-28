@@ -58,7 +58,11 @@ export default defineConfig(({ command, mode }) => {
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
     server: { port: 5173, strictPort: true },
     optimizeDeps: { exclude: ['@jsquash/webp'] },
-    build: { target: ['chrome120', 'edge120', 'firefox120', 'safari16'], sourcemap: false },
+    build: {
+      target: ['chrome120', 'edge120', 'firefox120', 'safari16'],
+      sourcemap: false,
+      assetsInlineLimit: (filePath) => (filePath.endsWith('.woff2') ? false : undefined),
+    },
     test: { environment: 'jsdom' },
   };
 });

@@ -1,10 +1,15 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AttributeField } from '@/components/AttributeField';
 import { Dialog } from '@/components/Dialog';
 import { MoneyInput } from '@/components/MoneyInput';
 import { QtyInput } from '@/components/QtyInput';
+import { LandingPage } from '@/features/session/LandingPage';
+import { LoginPage } from '@/features/session/LoginPage';
+import { RegisterPage } from '@/features/session/RegisterPage';
+import { expireSession, signOut } from '@/features/session/sessionStore';
 import { dispatchScan, useScanHandler } from '@/features/scan/scanRouter';
 import { attachBurstDetector } from '@/features/scan/useHardwareBarcodeScanner';
 import type { AttributeDefinition, AttributeValue } from '@/types/api';
@@ -157,5 +162,75 @@ describe('AttributeField', () => {
     const onReqBool = renderField({ key: 'fragile', label: 'Fragile', type: 'BOOLEAN', required: true, options: null });
     fireEvent.click(screen.getByLabelText(/Fragile/));
     expect(onReqBool).toHaveBeenLastCalledWith(true);
+  });
+});
+
+describe('LandingPage and public pages', () => {
+  it('renders living storyboard chapters, consistent ₹695 / ₹165 bills, command deck, and 4-column footer', () => {
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'One clean system to run every shop.' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Set up once. Fits your trade.' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Know what is on the shelf.' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Bill fast and get paid your way.' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Close the day knowing your numbers.' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Experience ShopOS Live' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your counter can be ready today.' })).toBeTruthy();
+
+    // Chapter 1 tablist interaction (Grocery -> Apparel -> Electronics)
+    fireEvent.click(screen.getByRole('tab', { name: 'Apparel' }));
+    expect(screen.getByText('Style code')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Electronics' }));
+    expect(screen.getByText('Needs serial / IMEI')).toBeTruthy();
+
+    // Consistent invoice math & GSTR-1 disclaimer
+    expect(screen.getByText('SKS/2627/000042')).toBeTruthy();
+    expect(screen.getByText('SKS/2627/000043')).toBeTruthy();
+    expect(screen.getByText('Working files for your accountant. ShopOS does not file returns.')).toBeTruthy();
+
+    // Command Deck glowing CTAs & footer sandbox buttons
+    expect(screen.getByRole('button', { name: 'Open Sharma Kirana →' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Rang Boutique →' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Volt Electronics →' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sharma Kirana' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rang Boutique' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Volt Electronics' })).toBeTruthy();
+    expect(screen.getByText('Demo data resets every 6 hours')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Create your shop' })).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: /Pause 3D|Play 3D/i })).toBeNull();
+  });
+
+  it('renders LoginPage with session-expired notice and quick demo buttons', () => {
+    expireSession();
+    render(
+      <MemoryRouter>
+        <LoginPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeTruthy();
+    expect(screen.getByText(/cart is saved/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Kirana' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Boutique' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Volt' })).toBeTruthy();
+    signOut();
+  });
+
+  it('renders RegisterPage keeping default stateCode 27 and focuses first invalid field', () => {
+    render(
+      <MemoryRouter>
+        <RegisterPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('heading', { name: 'Open your shop' })).toBeTruthy();
+    expect((screen.getByLabelText('State') as HTMLSelectElement).value).toBe('27');
+
+    fireEvent.change(screen.getByLabelText('Shop name'), { target: { value: 'Patel Mart' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create shop' }));
+    expect(screen.getByText('Enter your full name.')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText('Your name'));
   });
 });

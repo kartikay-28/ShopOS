@@ -1,7 +1,7 @@
 import { createBrowserRouter, Navigate, Outlet } from 'react-router';
 import { AppLayout } from './AppLayout';
-import { PublicLayout } from './PublicLayout';
 import { RequireRole } from './RequireRole';
+import { PublicRouteLayout } from '@/features/session/components/PublicRouteLayout';
 
 const lazyPage = <T extends Record<string, unknown>>(load: () => Promise<T>, key: keyof T) => async () => {
   const mod = await load();
@@ -10,7 +10,7 @@ const lazyPage = <T extends Record<string, unknown>>(load: () => Promise<T>, key
 
 export const router = createBrowserRouter([
   {
-    element: <PublicLayout />,
+    element: <PublicRouteLayout />,
     children: [
       { path: '/', lazy: lazyPage(() => import('@/features/session/LandingPage'), 'LandingPage') },
       { path: '/login', lazy: lazyPage(() => import('@/features/session/LoginPage'), 'LoginPage') },

@@ -1,419 +1,407 @@
-import {
-  ArrowDown,
-  CircleCheck,
-  QrCode,
-  ReceiptText,
-  ScanBarcode,
-  Shirt,
-  SlidersHorizontal,
-  Smartphone,
-  Store,
-  TriangleAlert,
-} from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
-import { messageFor } from '@/api/messages';
-import { Button } from '@/components/Button';
-import { toast } from '@/components/Toast';
-import { demoSignIn } from './sessionActions';
-import type { ShopType } from '@/types/enums';
+import { Check, Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Link } from 'react-router';
+import { ChapterWalkthrough } from './components/ChapterWalkthrough';
+import { DemoCommandDeck } from './components/DemoCommandDeck';
+import { usePublicStage } from './components/PublicStageContext';
+import type { HeroShopType } from './HeroStage3D';
+import { easeTowards, scrollProgressForElement } from './shopDayJourney';
 
-type DemoShopType = Exclude<ShopType, 'GENERAL'>;
+const STORE_LABELS: Record<HeroShopType, string> = {
+  GROCERY: 'Sharma Kirana',
+  APPAREL: 'Rang Boutique',
+  ELECTRONICS: 'Volt Electronics',
+};
 
-interface ShowcasePreset {
-  shopType: DemoShopType;
-  tabLabel: string;
-  shopName: string;
-  invoiceNo: string;
-  items: { name: string; meta: string; amount: string }[];
-  total: string;
-  gstSummary: string;
-  alertText: string;
-  upiAmount: string;
-  modeTag: string;
+function useIsCoarsePointer(): boolean {
+  const [coarse, setCoarse] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(pointer: coarse)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(pointer: coarse)');
+    const sync = () => setCoarse(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+
+  return coarse;
 }
 
-const SHOWCASE_PRESETS: ShowcasePreset[] = [
-  {
-    shopType: 'GROCERY',
-    tabLabel: 'Kirana',
-    shopName: 'Sharma Kirana Store',
-    invoiceNo: 'SKS/2627/000042',
-    items: [
-      { name: 'Whole Wheat Atta 5kg', meta: '2 PAC × ₹265.00 · Exp Jun 27', amount: '₹513.44' },
-      { name: 'Detergent Powder 1kg', meta: '1 PAC × ₹120.00 · Disc ₹10', amount: '₹106.56' },
-    ],
-    total: '₹620.00',
-    gstSummary: 'CGST ₹20.36 · SGST ₹20.34',
-    alertText: 'Low: 6 left · Sunflower Oil',
-    upiAmount: '₹620.00',
-    modeTag: 'Expiry & Loose Wt.',
-  },
-  {
-    shopType: 'APPAREL',
-    tabLabel: 'Fashion',
-    shopName: 'Rang Fashion Boutique',
-    invoiceNo: 'RNG/2627/000018',
-    items: [
-      { name: 'Cotton Kurta Indigo M', meta: '1 NOS · Size M · Women', amount: '₹899.00' },
-      { name: 'Printed Dupatta', meta: '1 NOS · Free · Multi', amount: '₹449.00' },
-    ],
-    total: '₹1,348.00',
-    gstSummary: 'CGST ₹32.10 · SGST ₹32.10',
-    alertText: 'Low: 6 left · Kurta Maroon M',
-    upiAmount: '₹1,348.00',
-    modeTag: 'Size, Colour & Labels',
-  },
-  {
-    shopType: 'ELECTRONICS',
-    tabLabel: 'Electronics',
-    shopName: 'Volt Electronics Hub',
-    invoiceNo: 'VLT/2627/000009',
-    items: [
-      { name: 'Smartphone 5G 128GB', meta: '1 NOS · IMEI captured · 12m', amount: '₹12,999.00' },
-      { name: 'Fast Charger 33W', meta: '1 NOS · 6m warranty', amount: '₹799.00' },
-    ],
-    total: '₹13,798.00',
-    gstSummary: 'CGST ₹1,052.39 · SGST ₹1,052.39',
-    alertText: 'Serial tracked · 1/1 verified',
-    upiAmount: '₹13,798.00',
-    modeTag: 'IMEI & Warranty',
-  },
-];
+function useInViewport<T extends HTMLElement>() {
+  const ref = useRef<T | null>(null);
+  const [active, setActive] = useState(false);
 
-interface DemoCard {
-  shopType: DemoShopType;
-  title: string;
-  summary: string;
-  badges: string[];
-  icon: ReactNode;
-}
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => setActive(Boolean(entries[0]?.isIntersecting)),
+      { threshold: 0.05 },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
 
-const DEMO_CARDS: DemoCard[] = [
-  {
-    shopType: 'GROCERY',
-    title: 'Kirana Store',
-    summary: 'Fast counter billing for staples, pulses, oils, and loose goods.',
-    badges: ['Expiry alerts', 'Loose kg / ltr', 'Udhaar khata'],
-    icon: <Store className="size-6 shrink-0 text-primary" aria-hidden="true" />,
-  },
-  {
-    shopType: 'APPAREL',
-    title: 'Fashion Boutique',
-    summary: 'Organise garments by style code with printable barcode hang-tags.',
-    badges: ['Size & colour', 'Variant clone', 'Code-128 labels'],
-    icon: <Shirt className="size-6 shrink-0 text-primary" aria-hidden="true" />,
-  },
-  {
-    shopType: 'ELECTRONICS',
-    title: 'Electronics Shop',
-    summary: 'Capture unique IMEI or serial numbers and warranty periods per bill.',
-    badges: ['Serial / IMEI', 'Warranty months', 'GST summary'],
-    icon: <Smartphone className="size-6 shrink-0 text-primary" aria-hidden="true" />,
-  },
-];
-
-const HOW_IT_WORKS = [
-  {
-    step: '01',
-    title: 'Configure your shop',
-    body: 'Choose Kirana, Fashion, Electronics, or General. Forms, units, categories, and receipt headers adapt automatically.',
-    icon: <SlidersHorizontal className="size-5 text-primary" aria-hidden="true" />,
-  },
-  {
-    step: '02',
-    title: 'Rapid scan & stock-take',
-    body: 'Use any USB barcode scanner or your phone camera. Add compressed WebP photos and print Code-128 labels in seconds.',
-    icon: <ScanBarcode className="size-5 text-primary" aria-hidden="true" />,
-  },
-  {
-    step: '03',
-    title: 'Fast billing & WhatsApp bills',
-    body: 'Show exact-amount UPI QRs, track customer udhaar ledgers, and share mobile-ready GST receipts over WhatsApp.',
-    icon: <ReceiptText className="size-5 text-primary" aria-hidden="true" />,
-  },
-];
-
-/** Crisp stylized QR matrix SVG (pure inline SVG, no external image/script). */
-function MiniQrSvg() {
-  return (
-    <svg viewBox="0 0 29 29" className="size-16 shrink-0 rounded bg-surface p-1 text-ink" aria-hidden="true">
-      <rect x="0" y="0" width="9" height="9" fill="currentColor" />
-      <rect x="2" y="2" width="5" height="5" fill="#ffffff" />
-      <rect x="3" y="3" width="3" height="3" fill="currentColor" />
-      <rect x="20" y="0" width="9" height="9" fill="currentColor" />
-      <rect x="22" y="2" width="5" height="5" fill="#ffffff" />
-      <rect x="23" y="3" width="3" height="3" fill="currentColor" />
-      <rect x="0" y="20" width="9" height="9" fill="currentColor" />
-      <rect x="2" y="22" width="5" height="5" fill="#ffffff" />
-      <rect x="3" y="23" width="3" height="3" fill="currentColor" />
-      <rect x="11" y="2" width="2" height="2" fill="currentColor" />
-      <rect x="15" y="2" width="3" height="2" fill="currentColor" />
-      <rect x="11" y="6" width="4" height="2" fill="currentColor" />
-      <rect x="17" y="6" width="2" height="4" fill="currentColor" />
-      <rect x="2" y="11" width="3" height="2" fill="currentColor" />
-      <rect x="7" y="11" width="5" height="2" fill="currentColor" />
-      <rect x="14" y="11" width="2" height="5" fill="currentColor" />
-      <rect x="18" y="11" width="4" height="2" fill="currentColor" />
-      <rect x="24" y="11" width="5" height="2" fill="currentColor" />
-      <rect x="0" y="15" width="2" height="3" fill="currentColor" />
-      <rect x="4" y="15" width="6" height="2" fill="currentColor" />
-      <rect x="11" y="17" width="3" height="3" fill="currentColor" />
-      <rect x="18" y="15" width="3" height="3" fill="currentColor" />
-      <rect x="23" y="15" width="3" height="2" fill="currentColor" />
-      <rect x="27" y="15" width="2" height="4" fill="currentColor" />
-      <rect x="11" y="22" width="2" height="5" fill="currentColor" />
-      <rect x="15" y="20" width="4" height="2" fill="currentColor" />
-      <rect x="15" y="24" width="3" height="5" fill="currentColor" />
-      <rect x="21" y="21" width="3" height="3" fill="currentColor" />
-      <rect x="25" y="22" width="4" height="2" fill="currentColor" />
-      <rect x="20" y="26" width="4" height="3" fill="currentColor" />
-      <rect x="26" y="26" width="3" height="3" fill="currentColor" />
-    </svg>
-  );
+  return { ref, active };
 }
 
 export function LandingPage() {
-  const navigate = useNavigate();
-  const [loadingType, setLoadingType] = useState<DemoShopType | null>(null);
-  const [activePreset, setActivePreset] = useState<DemoShopType>('GROCERY');
+  const stage = usePublicStage();
+  const isCoarse = useIsCoarsePointer();
+  const ctaAurora = useInViewport<HTMLElement>();
+  const deckWrapRef = useRef<HTMLDivElement | null>(null);
+  const footerRef = useRef<HTMLElement | null>(null);
+  const [localLoading, setLocalLoading] = useState<HeroShopType | null>(null);
+  const loadingDemo = stage ? stage.loadingDemo : localLoading;
+  const slowWake = stage?.slowWake ?? false;
+  const demoError = stage?.demoError ?? {};
 
-  const preset = SHOWCASE_PRESETS.find((p) => p.shopType === activePreset) ?? SHOWCASE_PRESETS[0]!;
+  // Lightweight scroll progress strictly for DemoCommandDeck awning unroll & footer skyline parallax
+  // (decoupled completely from the Hero 3D street canvas!)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof requestAnimationFrame === 'undefined') return;
+    let rafId = 0;
+    let lastTs = performance.now();
+    let targetY = window.scrollY || 0;
+    let easedY = targetY;
+    let lastDeck = -1;
+    let lastFooter = -1;
 
-  const handleDemo = async (shopType: DemoShopType) => {
-    setLoadingType(shopType);
-    try {
-      await demoSignIn(shopType);
-      navigate('/pos', { replace: true });
-    } catch (e) {
-      toast.error(messageFor(e));
-    } finally {
-      setLoadingType(null);
+    const apply = (ts: number) => {
+      rafId = 0;
+      const dt = Math.min(50, Math.max(0, ts - lastTs));
+      lastTs = ts;
+      easedY = easeTowards(easedY, targetY, dt, 90);
+      const vh = window.innerHeight || 720;
+
+      const dEl = deckWrapRef.current;
+      if (dEl) {
+        const r = dEl.getBoundingClientRect();
+        const dTop = r.top + (window.scrollY || 0) - easedY;
+        const dp = scrollProgressForElement(dTop, r.height, vh);
+        if (Math.abs(dp - lastDeck) > 0.004) {
+          lastDeck = dp;
+          dEl.style.setProperty('--deck-p', dp.toFixed(3));
+        }
+      }
+      const fEl = footerRef.current;
+      if (fEl) {
+        const r = fEl.getBoundingClientRect();
+        const fTop = r.top + (window.scrollY || 0) - easedY;
+        const fp = scrollProgressForElement(fTop, r.height, vh);
+        if (Math.abs(fp - lastFooter) > 0.004) {
+          lastFooter = fp;
+          fEl.style.setProperty('--sky-y', `${((1 - fp) * 26).toFixed(1)}px`);
+          fEl.style.setProperty('--cols-y', `${((1 - fp) * 10).toFixed(1)}px`);
+        }
+      }
+
+      if (Math.abs(targetY - easedY) > 0.4) {
+        rafId = requestAnimationFrame(apply);
+      }
+    };
+
+    const schedule = () => {
+      targetY = window.scrollY || 0;
+      if (rafId === 0) {
+        lastTs = performance.now();
+        rafId = requestAnimationFrame(apply);
+      }
+    };
+
+    schedule();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  const handleDemo = (shopType: HeroShopType) => {
+    if (stage) {
+      void stage.triggerDemo(shopType);
+    } else {
+      setLocalLoading(shopType);
     }
   };
 
+  const scrollTo = (e: MouseEvent<HTMLAnchorElement>, id: string) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    e.preventDefault();
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const loadingStoreName = loadingDemo ? STORE_LABELS[loadingDemo] : null;
+  const hintText = isCoarse ? 'Tap a shop to open its demo' : 'Click a shop to open its demo';
+  const currentYear = new Date().getFullYear();
+
   return (
-    <div className="space-y-12 pb-6 lg:space-y-16">
-      {/* Hero + Interactive 3D Showcase */}
-      <section className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:items-center lg:gap-12">
-        <div className="min-w-0 space-y-5">
-          <span className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary-soft px-3 py-1 text-sm font-semibold text-primary">
-            <CircleCheck className="size-4 shrink-0" aria-hidden="true" />
-            <span>Zero-hardware retail POS for India</span>
-          </span>
-
-          <h1 className="text-3xl font-bold tracking-tight text-ink sm:text-4xl lg:text-[2.65rem] lg:leading-[1.12]">
-            One universal retail POS &amp; udhaar platform that adapts to Kirana, Fashion &amp; Electronics shops.
-          </h1>
-
-          <p className="max-w-xl text-base leading-relaxed text-muted-ink">
-            Bill in seconds with any phone camera or USB scanner, display exact-amount UPI QRs, prevent overselling atomically, and share clean GST-aware digital receipts on WhatsApp.
-          </p>
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-            <Link
-              to="/register"
-              className="inline-flex min-h-14 items-center justify-center rounded-control bg-primary px-6 text-base font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+    <main id="main-content" className="flex flex-1 flex-col">
+      {/* ═══ HERO: exact untouched full-bleed evening street, scrolls away naturally ═══ */}
+      <section
+        ref={(el) => {
+          if (stage) stage.heroBoundsRef.current = el;
+        }}
+        className="relative flex w-full flex-col lg:-mt-16 lg:min-h-[100dvh] lg:justify-center lg:pt-16"
+      >
+        <div
+          ref={(el) => {
+            if (stage) stage.heroContainerRef.current = el;
+          }}
+          className="pointer-events-none relative z-20 mx-auto w-full max-w-[85rem] bg-[#060913] px-6 pb-3 pt-3 lg:bg-transparent lg:px-10 lg:py-0"
+        >
+          <div
+            ref={(el) => {
+              if (stage) stage.copyColumnRef.current = el;
+            }}
+            className="space-y-3 lg:w-[min(32rem,42%)] lg:max-w-[32rem] lg:space-y-4"
+          >
+            <h1
+              className="text-[1.9rem] font-bold leading-[1.06] tracking-[-0.025em] text-[#f8fafc] sm:text-4xl lg:text-[3.2rem]"
+              style={{ textWrap: 'balance' }}
             >
-              Create your shop
-            </Link>
-            <a
-              href="#demo-shops"
-              className="inline-flex min-h-14 items-center justify-center gap-2 rounded-control border border-border-strong bg-surface px-6 text-base font-semibold text-ink transition-colors hover:bg-muted"
-            >
-              <span>Try demo shops</span>
-              <ArrowDown className="size-4" aria-hidden="true" />
-            </a>
-          </div>
-
-          <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1 text-sm text-muted-ink">
-            <span className="inline-flex items-center gap-1.5">
-              <CircleCheck className="size-4 text-paid" aria-hidden="true" />
-              Cart survives cold starts
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <CircleCheck className="size-4 text-paid" aria-hidden="true" />
-              Role-based PIN switch
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <CircleCheck className="size-4 text-paid" aria-hidden="true" />
-              GSTR-1 working CSVs
-            </span>
-          </div>
-        </div>
-
-        {/* 3D CSS Interactive Product Showcase */}
-        <div className="min-w-0 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div role="tablist" aria-label="Preview shop mode" className="inline-flex rounded-control border border-border-strong bg-surface p-1">
-              {SHOWCASE_PRESETS.map((tab) => {
-                const selected = tab.shopType === activePreset;
-                return (
-                  <button
-                    key={tab.shopType}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => setActivePreset(tab.shopType)}
-                    className={`min-h-11 rounded-control px-3 text-sm font-semibold transition-colors ${
-                      selected
-                        ? 'bg-tally text-on-tally'
-                        : 'text-ink hover:bg-muted'
-                    }`}
-                  >
-                    {tab.tabLabel}
-                  </button>
-                );
-              })}
-            </div>
-            <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-muted-ink">
-              {preset.modeTag}
-            </span>
-          </div>
-
-          <div className="showcase-stage relative py-3 lg:px-3">
-            <div className="showcase-card relative rounded-panel border border-border-strong bg-surface p-4 shadow-dialog sm:p-5">
-              {/* Mock POS Top Bar */}
-              <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-ink">{preset.shopName}</p>
-                  <p className="font-mono text-xs text-muted-ink">{preset.invoiceNo}</p>
-                </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-paid-soft px-2.5 py-0.5 text-xs font-semibold text-paid">
-                  <CircleCheck className="size-3.5" aria-hidden="true" />
-                  <span>Live POS</span>
-                </span>
-              </div>
-
-              {/* Mock Bill Lines */}
-              <div className="divide-y divide-border py-2">
-                {preset.items.map((item) => (
-                  <div key={item.name} className="flex items-start justify-between gap-3 py-2.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-ink">{item.name}</p>
-                      <p className="truncate text-xs text-muted-ink">{item.meta}</p>
-                    </div>
-                    <span className="num shrink-0 text-sm font-bold text-ink">{item.amount}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Signature Tally Bar */}
-              <div className="tally rounded-control">
-                <div>
-                  <p className="text-xs text-on-tally/80">To collect</p>
-                  <p className="num text-xs font-medium text-tally-accent">{preset.gstSummary}</p>
-                </div>
-                <span className="num text-2xl font-bold sm:text-3xl">{preset.total}</span>
-              </div>
-
-              {/* Layered Floating Cards */}
-              <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
-                <div className="showcase-float-top flex items-center gap-2 rounded-control border border-low bg-low-soft px-3 py-2 text-xs font-semibold text-low">
-                  <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{preset.alertText}</span>
-                </div>
-                <div className="showcase-float-chip flex items-center justify-center rounded-control border border-return bg-return-soft px-3 py-2 text-xs font-semibold text-return">
-                  <span>GST Auto-Split</span>
-                </div>
-              </div>
-
-              <div className="showcase-float-bottom mt-3 flex items-center justify-between gap-3 rounded-control border border-border bg-canvas p-3">
-                <div className="flex items-center gap-3">
-                  <MiniQrSvg />
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-primary">
-                      <QrCode className="size-3.5" aria-hidden="true" />
-                      <span>Exact UPI QR</span>
-                    </p>
-                    <p className="num text-lg font-bold text-ink">{preset.upiAmount}</p>
-                    <p className="text-xs text-muted-ink">Instant pay &amp; manual verify</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3-Step How It Works */}
-      <section className="space-y-4" aria-labelledby="how-heading">
-        <div className="space-y-1">
-          <h2 id="how-heading" className="text-2xl font-bold text-ink">
-            How ShopOS works
-          </h2>
-          <p className="text-sm text-muted-ink">From signup to your first GST receipt in minutes.</p>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-3">
-          {HOW_IT_WORKS.map((item) => (
-            <div key={item.step} className="panel flex flex-col gap-3 p-5">
-              <div className="flex items-center justify-between">
-                <div className="flex size-11 items-center justify-center rounded-control bg-primary-soft">
-                  {item.icon}
-                </div>
-                <span className="num font-mono text-sm font-bold text-muted-ink">{item.step}</span>
-              </div>
-              <h3 className="text-lg font-semibold text-ink">{item.title}</h3>
-              <p className="text-sm leading-relaxed text-muted-ink">{item.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* 3 Demo Shop Cards */}
-      <section id="demo-shops" className="space-y-4" aria-labelledby="demo-heading">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 id="demo-heading" className="text-2xl font-bold text-ink">
-              Try a live demo shop
-            </h2>
-            <p className="text-sm text-muted-ink">
-              One click signs in as the shop owner. Shared demo data resets every 6 hours.
+              One clean system to run every shop.
+            </h1>
+            <p className="max-w-[44ch] text-[0.9375rem] leading-[1.55] text-[#cbd5e1] sm:text-base">
+              Billing, stock, barcodes, UPI and udhaar for kirana, fashion and electronics shops. No special hardware needed.
             </p>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-0.5 sm:gap-3">
+              <Link
+                to="/register"
+                onMouseEnter={() => stage?.preloadRegister()}
+                onFocus={() => stage?.preloadRegister()}
+                className="pointer-events-auto inline-flex h-11 min-h-11 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-[0.9375rem] font-semibold text-[#060913] transition-colors hover:bg-[#fbbf24] sm:h-12 sm:min-h-12 sm:px-6"
+              >
+                Create your shop
+              </Link>
+              <a
+                href="#live-demos"
+                onClick={(e) => scrollTo(e, 'live-demos')}
+                className="pointer-events-auto inline-flex h-11 min-h-11 items-center justify-center rounded-full border border-white/25 bg-[#060913]/50 px-5 text-[0.9375rem] font-semibold text-[#f8fafc] transition-colors hover:border-white/45 hover:bg-white/10 sm:h-12 sm:min-h-12 sm:px-6"
+              >
+                Try a live demo
+              </a>
+            </div>
+
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#cbd5e1] sm:text-sm lg:flex-col lg:gap-y-1.5">
+              <li className="flex items-center gap-1.5">
+                <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
+                <span>Phone or laptop</span>
+              </li>
+              <li className="flex items-center gap-1.5">
+                <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
+                <span>A PIN for every cashier</span>
+              </li>
+              <li className="flex items-center gap-1.5">
+                <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
+                <span>GSTR-1 working files</span>
+              </li>
+            </ul>
+
+            <div className="min-h-7 pt-0.5" role="status" aria-live="polite">
+              {loadingStoreName && (
+                <span className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[#f59e0b]/45 bg-[#0b1120] px-3 py-1 text-xs font-semibold text-[#fde68a]">
+                  <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                  <span>
+                    Opening {loadingStoreName}…
+                    {slowWake ? ' The server is waking up. This can take a few minutes.' : ''}
+                  </span>
+                </span>
+              )}
+            </div>
           </div>
-          <p className="rounded-control bg-muted px-3 py-1.5 text-xs font-medium text-muted-ink">
-            Demo PINs: Owner <strong>1111</strong> · Manager <strong>2222</strong> · Cashier <strong>3333</strong>
-          </p>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-3">
-          {DEMO_CARDS.map((card) => (
-            <div key={card.shopType} className="panel flex flex-col justify-between gap-4 p-5">
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex size-11 shrink-0 items-center justify-center rounded-control bg-primary-soft">
-                    {card.icon}
-                  </div>
-                  <h3 className="text-lg font-bold text-ink">{card.title}</h3>
+        <div
+          data-stage-slot="true"
+          className="pointer-events-none h-[240px] w-full shrink-0 sm:h-[290px] lg:hidden"
+          aria-hidden="true"
+        />
+        <p className="relative z-20 select-none bg-[#060913] px-6 py-2 text-center text-xs font-semibold text-[#cbd5e1] lg:hidden">
+          {hintText}
+        </p>
+      </section>
+
+      {/* ═══ OPAQUE DARK SECTIONS BELOW HERO (scroll-scrubbed How It Works lives cleanly here!) ═══ */}
+      <div
+        data-below-fold="true"
+        className="relative z-20 flex flex-col gap-[clamp(48px,6vw,84px)] bg-[#060913] pt-[clamp(36px,5vw,68px)]"
+      >
+        <ChapterWalkthrough />
+
+        <div ref={deckWrapRef}>
+          <DemoCommandDeck
+            loadingDemo={loadingDemo}
+            demoError={demoError}
+            onLaunch={handleDemo}
+            onHover={(shop) => stage?.setHoveredShop(shop)}
+            onPreload={() => stage?.preloadPos()}
+          />
+        </div>
+
+        {/* Conversion stage with drifting aurora */}
+        <section ref={ctaAurora.ref} className="mx-auto w-full max-w-[85rem] px-6 lg:px-10">
+          <div className="relative overflow-hidden rounded-3xl border border-white/12 bg-[#0b1120] px-6 py-10 sm:px-10 sm:py-12">
+            <div
+              aria-hidden="true"
+              data-active={ctaAurora.active ? 'true' : 'false'}
+              className="pub-aurora pointer-events-none absolute -inset-12 opacity-90"
+              style={{
+                background:
+                  'radial-gradient(ellipse 40% 60% at 15% 40%, rgba(34,201,138,0.16), transparent 70%), radial-gradient(ellipse 38% 58% at 85% 55%, rgba(245,184,31,0.2), transparent 70%), radial-gradient(ellipse 35% 50% at 55% 20%, rgba(34,211,238,0.12), transparent 70%)',
+              }}
+            />
+            <div className="relative z-10 flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">
+              <div className="max-w-xl space-y-1.5">
+                <h2 className="text-2xl font-bold tracking-[-0.02em] text-[#f8fafc] sm:text-3xl">
+                  Your counter can be ready today.
+                </h2>
+                <p className="text-sm leading-relaxed text-[#cbd5e1] sm:text-base">
+                  Add your products, give each cashier a PIN and bill from a phone or laptop.
+                </p>
+              </div>
+              <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+                <Link
+                  to="/register"
+                  onMouseEnter={() => stage?.preloadRegister()}
+                  onFocus={() => stage?.preloadRegister()}
+                  className="inline-flex h-12 min-h-12 shrink-0 items-center justify-center rounded-full bg-[#f59e0b] px-7 text-[0.9375rem] font-semibold text-[#060913] transition-colors hover:bg-[#fbbf24]"
+                >
+                  Create your shop
+                </Link>
+                <a
+                  href="#live-demos"
+                  onClick={(e) => scrollTo(e, 'live-demos')}
+                  className="inline-flex h-12 min-h-12 shrink-0 items-center justify-center rounded-full border border-white/25 bg-[#060913]/40 px-6 text-[0.9375rem] font-semibold text-[#f8fafc] transition-colors hover:border-white/45 hover:bg-white/10"
+                >
+                  Try a live demo
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 4-column Footer with quiet parallax skyline silhouette */}
+        <footer
+          ref={footerRef}
+          className="relative overflow-hidden border-t border-white/10 bg-[#060913]"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 1200 120"
+            preserveAspectRatio="none"
+            className="footer-skyline absolute inset-x-0 bottom-0 h-28 w-full text-[#0f172a]"
+            style={{ transform: 'translate3d(0, var(--sky-y, 0px), 0)' }}
+          >
+            <path
+              fill="currentColor"
+              fillOpacity="0.65"
+              d="M0,120 L0,64 L54,64 L54,40 L122,40 L122,74 L178,74 L178,28 L254,28 L254,60 L328,60 L328,44 L412,44 L412,70 L490,70 L490,22 L572,22 L572,56 L644,56 L644,36 L732,36 L732,68 L814,68 L814,18 L896,18 L896,52 L978,52 L978,42 L1068,42 L1068,66 L1140,66 L1140,34 L1200,34 L1200,120 Z"
+            />
+          </svg>
+
+          <div
+            className="footer-cols relative z-10 mx-auto w-full max-w-[85rem] px-6 py-12 lg:px-10"
+            style={{ transform: 'translate3d(0, var(--cols-y, 0px), 0)' }}
+          >
+            <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-2 text-lg font-bold text-[#f8fafc]">
+                  <img src="/favicon.svg" alt="" width={28} height={28} className="size-7 rounded-lg" />
+                  <span>ShopOS</span>
                 </div>
-                <p className="text-sm leading-relaxed text-muted-ink">{card.summary}</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {card.badges.map((badge) => (
-                    <span
-                      key={badge}
-                      className="rounded-full border border-border bg-canvas px-2.5 py-0.5 text-xs font-semibold text-ink"
-                    >
-                      {badge}
-                    </span>
-                  ))}
-                </div>
+                <p className="text-sm leading-relaxed text-[#cbd5e1]">
+                  Billing, stock and udhaar for Indian shops.
+                </p>
+                <p className="text-xs font-medium text-[#94a3b8]">
+                  Runs on Any Browser · Built for Indian Retail
+                </p>
               </div>
 
-              <Button
-                variant="primary"
-                size="lg"
-                fullWidth
-                loading={loadingType === card.shopType}
-                disabled={loadingType !== null && loadingType !== card.shopType}
-                onClick={() => void handleDemo(card.shopType)}
-              >
-                Open {card.title}
-              </Button>
+              <div className="space-y-1.5">
+                <h3 className="text-sm font-bold text-[#f8fafc]">Product</h3>
+                <ul className="flex flex-col text-sm text-[#cbd5e1]">
+                  {[
+                    ['How it works', 'how-it-works'],
+                    ['Set up', 'chapter-setup'],
+                    ['Stock', 'chapter-stock'],
+                    ['Billing', 'chapter-billing'],
+                    ['Day-end', 'chapter-dayend'],
+                  ].map(([label, id]) => (
+                    <li key={label}>
+                      <a
+                        href={`#${id}`}
+                        onClick={(e) => scrollTo(e, id!)}
+                        className="inline-flex min-h-11 items-center hover:text-[#f8fafc]"
+                      >
+                        {label}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="space-y-1.5">
+                <h3 className="text-sm font-bold text-[#f8fafc]">Live Sandboxes</h3>
+                <ul className="flex flex-col text-sm text-[#cbd5e1]">
+                  {(['GROCERY', 'APPAREL', 'ELECTRONICS'] as const).map((shopType) => (
+                    <li key={shopType}>
+                      <button
+                        type="button"
+                        disabled={loadingDemo !== null}
+                        onMouseEnter={() => stage?.preloadPos()}
+                        onClick={() => handleDemo(shopType)}
+                        className="inline-flex min-h-11 items-center text-left hover:text-[#f8fafc]"
+                      >
+                        {STORE_LABELS[shopType]}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="space-y-1.5">
+                <h3 className="text-sm font-bold text-[#f8fafc]">Account</h3>
+                <ul className="flex flex-col text-sm text-[#cbd5e1]">
+                  <li>
+                    <Link
+                      to="/login"
+                      onMouseEnter={() => stage?.preloadLogin()}
+                      onFocus={() => stage?.preloadLogin()}
+                      className="inline-flex min-h-11 items-center hover:text-[#f8fafc]"
+                    >
+                      Sign in
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/register"
+                      onMouseEnter={() => stage?.preloadRegister()}
+                      onFocus={() => stage?.preloadRegister()}
+                      className="inline-flex min-h-11 items-center text-[#f59e0b] hover:text-[#fbbf24]"
+                    >
+                      Create your shop
+                    </Link>
+                  </li>
+                </ul>
+              </div>
             </div>
-          ))}
-        </div>
-      </section>
-    </div>
+
+            <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-6 text-xs text-[#94a3b8]">
+              <span>© {currentYear} ShopOS</span>
+              <span>Demo data resets every 6 hours</span>
+            </div>
+          </div>
+        </footer>
+      </div>
+    </main>
   );
 }
