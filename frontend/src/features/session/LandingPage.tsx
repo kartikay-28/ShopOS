@@ -69,7 +69,7 @@ export function LandingPage() {
     const el = document.getElementById(id);
     if (!el) return;
     e.preventDefault();
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.scrollIntoView({ behavior: 'smooth', block: id.startsWith('chapter-') ? 'center' : 'start' });
   };
 
   const loadingStoreName = loadingDemo ? STORE_LABELS[loadingDemo] : null;
@@ -78,110 +78,124 @@ export function LandingPage() {
 
   return (
     <main id="main-content" className="flex flex-1 flex-col">
-      {/* ═══ HERO: shared container max-w-[85rem] px-6 lg:px-10 ═══ */}
-      <section
+      {/* ═══ JOURNEY TRACK: Hero + 80svh dolly + 4 scroll-scrubbed chapters sharing ONE pinned 3D stage ═══ */}
+      <div
         ref={(el) => {
-          if (stage) stage.heroBoundsRef.current = el;
+          if (stage) stage.journeyTrackRef.current = el;
         }}
-        className="relative flex w-full flex-col lg:-mt-16 lg:min-h-[100dvh] lg:justify-center lg:pt-16"
+        data-journey-track="true"
+        className="relative z-10 flex flex-col"
       >
-        <div
+        <section
           ref={(el) => {
-            if (stage) stage.heroContainerRef.current = el;
+            if (stage) stage.heroBoundsRef.current = el;
           }}
-          className="pointer-events-none relative z-20 mx-auto w-full max-w-[85rem] bg-[#060913] px-6 pb-3 pt-3 lg:bg-transparent lg:px-10 lg:py-0"
+          className="relative flex w-full flex-col lg:-mt-16 lg:min-h-[100svh] lg:justify-center lg:pt-16"
         >
+          {/* On mobile (<1024px) the pinned 38svh stage sits right under the header; push copy below it */}
+          <div className="h-[38svh] shrink-0 lg:hidden" aria-hidden="true" />
           <div
             ref={(el) => {
-              if (stage) stage.copyColumnRef.current = el;
+              if (stage) stage.heroContainerRef.current = el;
             }}
-            className="space-y-3 lg:w-[min(32rem,42%)] lg:max-w-[32rem] lg:space-y-4"
+            className="pointer-events-none relative z-20 mx-auto w-full max-w-[85rem] bg-[#060913]/95 px-6 pb-4 pt-4 lg:bg-transparent lg:px-10 lg:py-0"
           >
-            <h1
-              className="text-[1.9rem] font-bold leading-[1.06] tracking-[-0.025em] text-[#f8fafc] sm:text-4xl lg:text-[3.2rem]"
-              style={{ textWrap: 'balance' }}
+            <div
+              ref={(el) => {
+                if (stage) stage.copyColumnRef.current = el;
+              }}
+              data-hero-copy="true"
+              className="space-y-3 lg:w-[min(32rem,42%)] lg:max-w-[32rem] lg:space-y-4"
             >
-              One clean system to run every shop.
-            </h1>
-            <p className="max-w-[44ch] text-[0.9375rem] leading-[1.55] text-[#cbd5e1] sm:text-base">
-              Billing, stock, barcodes, UPI and udhaar for kirana, fashion and electronics shops. No special hardware needed.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-2.5 pt-0.5 sm:gap-3">
-              <Link
-                to="/register"
-                onMouseEnter={() => stage?.preloadRegister()}
-                onFocus={() => stage?.preloadRegister()}
-                className="pointer-events-auto inline-flex h-11 min-h-11 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-[0.9375rem] font-semibold text-[#060913] transition-colors hover:bg-[#fbbf24] sm:h-12 sm:min-h-12 sm:px-6"
+              <h1
+                className="text-[1.9rem] font-bold leading-[1.06] tracking-[-0.025em] text-[#f8fafc] sm:text-4xl lg:text-[3.2rem]"
+                style={{ textWrap: 'balance' }}
               >
-                Create your shop
-              </Link>
-              <a
-                href="#live-demos"
-                onClick={(e) => scrollTo(e, 'live-demos')}
-                className="pointer-events-auto inline-flex h-11 min-h-11 items-center justify-center rounded-full border border-white/25 bg-[#060913]/50 px-5 text-[0.9375rem] font-semibold text-[#f8fafc] transition-colors hover:border-white/45 hover:bg-white/10 sm:h-12 sm:min-h-12 sm:px-6"
-              >
-                Try a live demo
-              </a>
-            </div>
+                One clean system to run every shop.
+              </h1>
+              <p className="max-w-[44ch] text-[0.9375rem] leading-[1.55] text-[#cbd5e1] sm:text-base">
+                Billing, stock, barcodes, UPI and udhaar for kirana, fashion and electronics shops. No special hardware needed.
+              </p>
 
-            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#cbd5e1] sm:text-sm lg:flex-col lg:gap-y-1.5">
-              <li className="flex items-center gap-1.5">
-                <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
-                <span>Phone or laptop</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
-                <span>A PIN for every cashier</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
-                <span>GSTR-1 working files</span>
-              </li>
-            </ul>
+              <div className="flex flex-wrap items-center gap-2.5 pt-0.5 sm:gap-3">
+                <Link
+                  to="/register"
+                  onMouseEnter={() => stage?.preloadRegister()}
+                  onFocus={() => stage?.preloadRegister()}
+                  className="pointer-events-auto inline-flex h-11 min-h-11 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-[0.9375rem] font-semibold text-[#060913] transition-colors hover:bg-[#fbbf24] sm:h-12 sm:min-h-12 sm:px-6"
+                >
+                  Create your shop
+                </Link>
+                <a
+                  href="#live-demos"
+                  onClick={(e) => scrollTo(e, 'live-demos')}
+                  className="pointer-events-auto inline-flex h-11 min-h-11 items-center justify-center rounded-full border border-white/25 bg-[#060913]/50 px-5 text-[0.9375rem] font-semibold text-[#f8fafc] transition-colors hover:border-white/45 hover:bg-white/10 sm:h-12 sm:min-h-12 sm:px-6"
+                >
+                  Try a live demo
+                </a>
+              </div>
 
-            <div className="min-h-7 pt-0.5" role="status" aria-live="polite">
-              {loadingStoreName && (
-                <span className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[#f59e0b]/45 bg-[#0b1120] px-3 py-1 text-xs font-semibold text-[#fde68a]">
-                  <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
-                  <span>
-                    Opening {loadingStoreName}…
-                    {slowWake ? ' The server is waking up. This can take a few minutes.' : ''}
+              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#cbd5e1] sm:text-sm lg:flex-col lg:gap-y-1.5">
+                <li className="flex items-center gap-1.5">
+                  <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
+                  <span>Phone or laptop</span>
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
+                  <span>A PIN for every cashier</span>
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
+                  <span>GSTR-1 working files</span>
+                </li>
+              </ul>
+
+              <div className="min-h-7 pt-0.5" role="status" aria-live="polite">
+                {loadingStoreName && (
+                  <span className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[#f59e0b]/45 bg-[#0b1120] px-3 py-1 text-xs font-semibold text-[#fde68a]">
+                    <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                    <span>
+                      Opening {loadingStoreName}…
+                      {slowWake ? ' The server is waking up. This can take a few minutes.' : ''}
+                    </span>
                   </span>
-                </span>
-              )}
+                )}
+              </div>
+
+              <p className="select-none pt-1 text-center text-xs font-semibold text-[#cbd5e1] lg:hidden">
+                {hintText}
+              </p>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div
-          data-stage-slot="true"
-          className="pointer-events-none h-[240px] w-full shrink-0 sm:h-[290px] lg:hidden"
-          aria-hidden="true"
-        />
-        <p className="relative z-20 select-none bg-[#060913] px-6 py-2 text-center text-xs font-semibold text-[#cbd5e1] lg:hidden">
-          {hintText}
-        </p>
-      </section>
+        {/* Scroll space (~60svh desktop) for dolly transition from 3-store street into Sharma Kirana */}
+        <div className="hidden h-[55svh] lg:block" aria-hidden="true" />
 
-      {/* ═══ OPAQUE DARK SECTIONS BELOW HERO ═══ */}
+        {/* Four scroll-scrubbed chapters of a shop owner's day */}
+        <ChapterWalkthrough />
+      </div>
+
+      {/* ═══ OPAQUE DARK SECTIONS BELOW JOURNEY TRACK ═══ */}
       <div
         data-below-fold="true"
         className="relative z-20 flex flex-col gap-[clamp(48px,6vw,84px)] bg-[#060913] pt-[clamp(36px,5vw,68px)]"
       >
-        {/* Living storyboard */}
-        <ChapterWalkthrough />
+        <div
+          ref={(el) => {
+            if (stage) stage.deckRef.current = el;
+          }}
+        >
+          <DemoCommandDeck
+            loadingDemo={loadingDemo}
+            demoError={demoError}
+            onLaunch={handleDemo}
+            onHover={(shop) => stage?.setHoveredShop(shop)}
+            onPreload={() => stage?.preloadPos()}
+          />
+        </div>
 
-        {/* Live Storefront Command Deck */}
-        <DemoCommandDeck
-          loadingDemo={loadingDemo}
-          demoError={demoError}
-          onLaunch={handleDemo}
-          onHover={(shop) => stage?.setHoveredShop(shop)}
-          onPreload={() => stage?.preloadPos()}
-        />
-
-        {/* Conversion stage with drifting aurora (transform only, paused off-screen) */}
+        {/* Conversion stage with drifting aurora */}
         <section ref={ctaAurora.ref} className="mx-auto w-full max-w-[85rem] px-6 lg:px-10">
           <div className="relative overflow-hidden rounded-3xl border border-white/12 bg-[#0b1120] px-6 py-10 sm:px-10 sm:py-12">
             <div
@@ -223,11 +237,33 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* 4-column Footer (desktop 4 cols, tablet 2×2, mobile 1 col, targets >= 44px) */}
-        <footer className="border-t border-white/10 bg-[#060913]">
-          <div className="mx-auto w-full max-w-[85rem] px-6 py-12 lg:px-10">
+        {/* 4-column Footer with quiet parallax skyline silhouette */}
+        <footer
+          ref={(el) => {
+            if (stage) stage.footerRef.current = el;
+          }}
+          className="relative overflow-hidden border-t border-white/10 bg-[#060913]"
+        >
+          {/* Quiet skyline silhouette driven by --footer-p from the single scroll clock */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 1200 120"
+            preserveAspectRatio="none"
+            className="footer-skyline absolute inset-x-0 bottom-0 h-28 w-full text-[#0f172a]"
+            style={{ transform: 'translate3d(0, var(--sky-y, 0px), 0)' }}
+          >
+            <path
+              fill="currentColor"
+              fillOpacity="0.65"
+              d="M0,120 L0,64 L54,64 L54,40 L122,40 L122,74 L178,74 L178,28 L254,28 L254,60 L328,60 L328,44 L412,44 L412,70 L490,70 L490,22 L572,22 L572,56 L644,56 L644,36 L732,36 L732,68 L814,68 L814,18 L896,18 L896,52 L978,52 L978,42 L1068,42 L1068,66 L1140,66 L1140,34 L1200,34 L1200,120 Z"
+            />
+          </svg>
+
+          <div
+            className="footer-cols relative z-10 mx-auto w-full max-w-[85rem] px-6 py-12 lg:px-10"
+            style={{ transform: 'translate3d(0, var(--cols-y, 0px), 0)' }}
+          >
             <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
-              {/* Brand */}
               <div className="space-y-2.5">
                 <div className="flex items-center gap-2 text-lg font-bold text-[#f8fafc]">
                   <img src="/favicon.svg" alt="" width={28} height={28} className="size-7 rounded-lg" />
@@ -241,18 +277,17 @@ export function LandingPage() {
                 </p>
               </div>
 
-              {/* Product */}
               <div className="space-y-1.5">
                 <h3 className="text-sm font-bold text-[#f8fafc]">Product</h3>
                 <ul className="flex flex-col text-sm text-[#cbd5e1]">
                   {[
-                    ['How it works', 'how-it-works'],
+                    ['How it works', 'chapter-setup'],
                     ['Set up', 'chapter-setup'],
                     ['Stock', 'chapter-stock'],
                     ['Billing', 'chapter-billing'],
                     ['Day-end', 'chapter-dayend'],
                   ].map(([label, id]) => (
-                    <li key={id}>
+                    <li key={label}>
                       <a
                         href={`#${id}`}
                         onClick={(e) => scrollTo(e, id!)}
@@ -265,7 +300,6 @@ export function LandingPage() {
                 </ul>
               </div>
 
-              {/* Live Sandboxes */}
               <div className="space-y-1.5">
                 <h3 className="text-sm font-bold text-[#f8fafc]">Live Sandboxes</h3>
                 <ul className="flex flex-col text-sm text-[#cbd5e1]">
@@ -285,7 +319,6 @@ export function LandingPage() {
                 </ul>
               </div>
 
-              {/* Account */}
               <div className="space-y-1.5">
                 <h3 className="text-sm font-bold text-[#f8fafc]">Account</h3>
                 <ul className="flex flex-col text-sm text-[#cbd5e1]">

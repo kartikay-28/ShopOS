@@ -5,6 +5,18 @@ import type { ShopType } from '@/types/enums';
 import type { StageHandle } from './components/PublicStageContext';
 import { frameStreet, streetRegion } from './frameStreet';
 import { createPopupDirector, type EventKind, type StoreId } from './popupDirector';
+import {
+  clamp01,
+  computeAwningUnfurl,
+  computeDayEndCounters,
+  computeShutterClosed,
+  computeStockValues,
+  easeTowards,
+  playWindow,
+  rangeProgress,
+  scrollProgressForElement,
+  smoothstep01,
+} from './shopDayJourney';
 import { createQueueSimulation, type ShopperAgent } from './shopperRoute';
 
 export type HeroShopType = Exclude<ShopType, 'GENERAL'>;
@@ -14,14 +26,20 @@ export interface HeroStage3DProps {
   signText?: string;
   highlightedShop?: HeroShopType | null;
   loadingShop?: HeroShopType | null;
+  motionPaused?: boolean;
   onStoreSelect?: (shopType: HeroShopType) => void;
   onHoverShop?: (shopType: HeroShopType | null) => void;
   onStoreHoverPreload?: () => void;
   signPulseHandlerRef?: MutableRefObject<(() => void) | null>;
   stageHandleRef?: MutableRefObject<StageHandle | null>;
+  stageHostRef?: MutableRefObject<HTMLDivElement | null>;
   copyColumnRef?: MutableRefObject<HTMLElement | null>;
   heroContainerRef?: MutableRefObject<HTMLElement | null>;
   heroBoundsRef?: MutableRefObject<HTMLElement | null>;
+  journeyTrackRef?: MutableRefObject<HTMLElement | null>;
+  chapterRefs?: MutableRefObject<(HTMLElement | null)[]>;
+  deckRef?: MutableRefObject<HTMLElement | null>;
+  footerRef?: MutableRefObject<HTMLElement | null>;
 }
 
 interface StoreConfig {
@@ -376,6 +394,54 @@ function createAsphaltTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createShutterTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#364156';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 16) {
+      ctx.fillStyle = '#47556d';
+      ctx.fillRect(0, y, 256, 9);
+      ctx.fillStyle = '#242d3e';
+      ctx.fillRect(0, y + 12, 256, 4);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createStatePlateTexture(code: string): { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture } {
+  const canvas = document.createElement('canvas');
+  canvas.width = 160;
+  canvas.height = 96;
+  drawStatePlate(canvas, code);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return { canvas, tex };
+}
+
+function drawStatePlate(canvas: HTMLCanvasElement, code: string): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(5, 5, canvas.width - 10, canvas.height - 10);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 18px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('GST', canvas.width / 2, 28);
+  ctx.fillStyle = '#fde68a';
+  ctx.font = '700 40px ui-monospace, Consolas, monospace';
+  ctx.fillText(code || '27', canvas.width / 2, 64);
+}
+
 function disposeSceneResources(scene: THREE.Scene, textures: Set<THREE.Texture>): void {
   const geos = new Set<THREE.BufferGeometry>();
   const mats = new Set<THREE.Material>();
@@ -403,14 +469,20 @@ export function HeroStage3D({
   signText = '',
   highlightedShop = null,
   loadingShop = null,
+  motionPaused = false,
   onStoreSelect,
   onHoverShop,
   onStoreHoverPreload,
   signPulseHandlerRef,
   stageHandleRef,
+  stageHostRef,
   copyColumnRef,
   heroContainerRef,
   heroBoundsRef,
+  journeyTrackRef,
+  chapterRefs,
+  deckRef,
+  footerRef,
 }: HeroStage3DProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasBoxRef = useRef<HTMLDivElement | null>(null);
@@ -424,6 +496,7 @@ export function HeroStage3D({
   const signTextRef = useRef<string>(signText);
   const highlightRef = useRef<HeroShopType | null>(highlightedShop);
   const loadingRef = useRef<HeroShopType | null>(loadingShop);
+  const pausedRef = useRef<boolean>(motionPaused);
   const rayHoverRef = useRef<HeroShopType | null>(null);
   const onSelectRef = useRef(onStoreSelect);
   const onHoverRef = useRef(onHoverShop);
@@ -448,6 +521,10 @@ export function HeroStage3D({
   useEffect(() => {
     loadingRef.current = loadingShop;
   }, [loadingShop]);
+
+  useEffect(() => {
+    pausedRef.current = motionPaused;
+  }, [motionPaused]);
 
   useEffect(() => {
     onSelectRef.current = onStoreSelect;
@@ -1190,7 +1267,153 @@ export function HeroStage3D({
 
       if (centerRt.boutiqueDecor) centerRt.boutiqueDecor.visible = !isReg;
       if (centerRt.registerDecor) centerRt.registerDecor.visible = isReg;
+      statePlateMesh.visible = isReg;
     };
+
+    // ── Pre-created Journey Props inside Sharma Kirana (created at startup; zero light toggles!) ──
+    const kiranaGroup = storeRuntimes[0]!.group;
+    const shutterTex = track(createShutterTexture());
+    const shutterPivot = new THREE.Group();
+    shutterPivot.position.set(0, 2.38, 1.05);
+    const shutterMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.72, 2.38, 0.05),
+      new THREE.MeshStandardMaterial({ map: shutterTex, metalness: 0.45, roughness: 0.55 }),
+    );
+    shutterMesh.position.y = -1.19;
+    shutterPivot.add(shutterMesh);
+    shutterPivot.scale.y = 0.001;
+    shutterPivot.visible = false;
+    kiranaGroup.add(shutterPivot);
+
+    // Lifting Atta 5kg bag (Ch2 Stock & Barcode)
+    const attaBagMat = new THREE.MeshStandardMaterial({ color: 0xd9a773, emissive: 0x1a140c, emissiveIntensity: 0.16, roughness: 0.72 });
+    const attaBagMesh = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.22), attaBagMat);
+    attaBagMesh.position.set(-0.28, 1.06, -0.68);
+    attaBagMesh.visible = false;
+    const attaBand = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.1, 0.23), new THREE.MeshBasicMaterial({ color: 0x22c98a, toneMapped: false, fog: false }));
+    attaBand.position.y = 0.12;
+    attaBagMesh.add(attaBand);
+    kiranaGroup.add(attaBagMesh);
+
+    // Shopkeeper barcode phone + green laser plane (Ch2)
+    const scanPhone = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.2, 0.024),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a }),
+    );
+    scanPhone.position.set(-0.08, -0.22, 0.16);
+    scanPhone.visible = false;
+    const scanBeam = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.45, 0.03),
+      new THREE.MeshBasicMaterial({
+        color: 0x22c98a,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    scanBeam.position.set(-0.26, -0.22, 0.2);
+    scanBeam.visible = false;
+    storeRuntimes[0]!.keeperShoulder.add(scanPhone, scanBeam);
+
+    // 3 hopping basket-to-counter items (Ch3 Busy Counter)
+    const hopItems: THREE.Mesh[] = [0x22c98a, 0xf59e0b, 0xe05d47].map((col) => {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.22, 0.14),
+        new THREE.MeshBasicMaterial({ color: col, toneMapped: false, fog: false }),
+      );
+      m.visible = false;
+      kiranaGroup.add(m);
+      return m;
+    });
+
+    // Small 3D GST State Code plate on /register center counter (flips when state changes)
+    const statePlate = createStatePlateTexture('27');
+    track(statePlate.tex);
+    const statePlateMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.2, 0.02),
+      new THREE.MeshBasicMaterial({ map: statePlate.tex, toneMapped: false, fog: false }),
+    );
+    statePlateMesh.position.set(-0.06, 0.96, 0.05);
+    statePlateMesh.visible = routeRef.current === 'register';
+    storeRuntimes[1]!.group.add(statePlateMesh);
+    let plateFlipTimer = 0;
+    let lastWaveAt = 0;
+    let authPendingGlow = 0;
+    let loginFocusGlow = 0;
+    let pendingTarget = 0;
+    let loginFocusTarget = 0;
+
+    // ── Single Scroll Clock State (cached offsets refreshed by ResizeObserver & fonts.ready) ──
+    let scrollTargetY = typeof window !== 'undefined' ? window.scrollY : 0;
+    let easedScrollY = scrollTargetY;
+    let lastWrittenJourneyP = -1;
+    let lastWrittenChapterP: [number, number, number, number] = [-1, -1, -1, -1];
+    let lastDeckP = -1;
+    let lastFooterP = -1;
+    const cached = {
+      trackTop: 0,
+      trackEnd: 2400,
+      heroEnd: 700,
+      chRanges: [
+        { start: 700, end: 1500 },
+        { start: 1500, end: 2300 },
+        { start: 2300, end: 3100 },
+        { start: 3100, end: 3900 },
+      ] as [
+        { start: number; end: number },
+        { start: number; end: number },
+        { start: number; end: number },
+        { start: number; end: number },
+      ],
+      deckTop: 4000,
+      deckH: 600,
+      footerTop: 4800,
+      footerH: 360,
+    };
+
+    const refreshCachedOffsets = () => {
+      const sy = typeof window !== 'undefined' ? window.scrollY : 0;
+      const trackEl = journeyTrackRef?.current;
+      if (trackEl) {
+        const r = trackEl.getBoundingClientRect();
+        cached.trackTop = r.top + sy;
+        cached.trackEnd = cached.trackTop + r.height;
+      }
+      const heroEl = heroBoundsRef?.current;
+      if (heroEl) {
+        const r = heroEl.getBoundingClientRect();
+        cached.heroEnd = r.bottom + sy;
+      }
+      for (let i = 0; i < 4; i++) {
+        const cel = chapterRefs?.current[i];
+        if (cel) {
+          const r = cel.getBoundingClientRect();
+          const st = r.top + sy - vh * 0.55;
+          const en = r.bottom + sy - vh * 0.55;
+          cached.chRanges[i] = { start: st, end: Math.max(st + 120, en) };
+        }
+      }
+      const dEl = deckRef?.current;
+      if (dEl) {
+        const r = dEl.getBoundingClientRect();
+        cached.deckTop = r.top + sy;
+        cached.deckH = r.height;
+      }
+      const fEl = footerRef?.current;
+      if (fEl) {
+        const r = fEl.getBoundingClientRect();
+        cached.footerTop = r.top + sy;
+        cached.footerH = r.height;
+      }
+    };
+
+    const onScrollPassive = () => {
+      scrollTargetY = window.scrollY || 0;
+    };
+    window.addEventListener('scroll', onScrollPassive, { passive: true });
 
     // Instanced streetlamps (inner pair + outer pair)
     const poleGeo = new THREE.CylinderGeometry(0.038, 0.056, 3.05, 8);
@@ -1651,21 +1874,132 @@ export function HeroStage3D({
     };
 
     const renderTick = (dt: number, nowMs: number) => {
-      elapsed += dt;
+      const isPaused = pausedRef.current;
+      const ambientDt = isPaused ? 0 : dt * (reducedMotion ? 0.5 : 1.0);
+      elapsed += ambientDt;
       const isReg = routeRef.current === 'register';
       const isLogin = routeRef.current === 'login';
       const isLanding = routeRef.current === 'landing';
 
-      // Step shopper queue machine & react to 'arrive' and 'paid' events
-      const evs = sim.step(dt, isReg);
+      // Frame-rate independent eased scroll clock (tau = 90ms)
+      if (isLanding) {
+        easedScrollY = easeTowards(easedScrollY, scrollTargetY, dt > 0 ? dt * 1000 : 16, 90);
+      } else {
+        easedScrollY = 0;
+        scrollTargetY = 0;
+      }
+
+      const heroSpan = Math.max(120, (cached.chRanges[0].start || vh) - cached.trackTop);
+      const dollyP = isLanding ? clamp01((easedScrollY - cached.trackTop) / heroSpan) : 0;
+      const jp = isLanding
+        ? rangeProgress(easedScrollY, cached.trackTop, Math.max(cached.trackTop + 1, cached.chRanges[3].end))
+        : 0;
+      const p1 = isLanding ? rangeProgress(easedScrollY, cached.chRanges[0].start, cached.chRanges[0].end) : 0;
+      const p2 = isLanding ? rangeProgress(easedScrollY, cached.chRanges[1].start, cached.chRanges[1].end) : 0;
+      const p3 = isLanding ? rangeProgress(easedScrollY, cached.chRanges[2].start, cached.chRanges[2].end) : 0;
+      const p4 = isLanding ? rangeProgress(easedScrollY, cached.chRanges[3].start, cached.chRanges[3].end) : 0;
+
+      // Slide fixed stage host smoothly away right before DemoCommandDeck on /
+      if (isLanding && stageHostRef?.current) {
+        const overscroll = Math.max(0, easedScrollY + vh - cached.trackEnd);
+        stageHostRef.current.style.transform = overscroll > 0.5 ? `translate3d(0, ${(-overscroll).toFixed(1)}px, 0)` : '';
+        stageHostRef.current.style.visibility = overscroll >= vh ? 'hidden' : 'visible';
+      } else if (stageHostRef?.current) {
+        stageHostRef.current.style.transform = '';
+        stageHostRef.current.style.visibility = 'visible';
+      }
+
+      // Sync DOM CSS vars & text readouts purely from eased scroll progress (ZERO setState!)
+      if (isLanding) {
+        const copyEl = copyColumnRef?.current;
+        if (copyEl && vw >= 1024 && Math.abs(dollyP - lastWrittenJourneyP) > 0.001) {
+          copyEl.style.opacity = (1 - smoothstep01(dollyP * 1.65)).toFixed(3);
+          copyEl.style.transform = `translate3d(0, ${(-dollyP * 42).toFixed(1)}px, 0)`;
+        }
+        const dayFill = document.querySelector<HTMLElement>('[data-day-fill="true"]');
+        if (dayFill) dayFill.style.transform = `scaleX(${Math.max(0.04, jp).toFixed(3)})`;
+        const cPs: [number, number, number, number] = [p1, p2, p3, p4];
+        for (let i = 0; i < 4; i++) {
+          const cp = cPs[i]!;
+          if (Math.abs(cp - lastWrittenChapterP[i]!) > 0.002) {
+            lastWrittenChapterP[i] = cp;
+            const cEl = chapterRefs?.current[i];
+            if (cEl) cEl.style.setProperty('--p', cp.toFixed(3));
+            const rail = document.querySelector<HTMLElement>(`[data-rail-step="${i}"]`);
+            if (rail) {
+              const active = cp > 0.05 && cp < 0.99;
+              rail.style.color = active ? '#060913' : cp >= 0.99 ? '#fde68a' : '#cbd5e1';
+              rail.style.background = active ? '#f59e0b' : 'transparent';
+            }
+          }
+        }
+        // Ch2 pure progress-driven stock counts (40 -> 64, 30 -> 28) & laser sweep
+        const stk = computeStockValues(p2);
+        const attaEl = document.querySelector('[data-atta-val="true"]');
+        const dalEl = document.querySelector('[data-dal-val="true"]');
+        if (attaEl) attaEl.textContent = String(stk.atta);
+        if (dalEl) dalEl.textContent = String(stk.dal);
+        const laserEl = document.querySelector<HTMLElement>('[data-scan-laser="true"]');
+        if (laserEl) {
+          const lw = playWindow(p2);
+          laserEl.style.opacity = lw > 0.02 && lw < 0.92 ? '1' : '0';
+          laserEl.style.transform = `translateY(${(Math.sin(lw * Math.PI * 2) * 0.5 + 0.5) * 50}px)`;
+        }
+        // Ch3 pure receipt line reveal
+        const rw = playWindow(p3);
+        for (let ri = 0; ri < 6; ri++) {
+          const row = document.querySelector<HTMLElement>(`[data-receipt-line="${ri}"]`);
+          if (row) {
+            const k = clamp01((rw - ri * 0.1) / 0.25);
+            row.style.opacity = (0.25 + 0.75 * k).toFixed(2);
+          }
+        }
+        // Ch4 day-end counters, bars, and CSV stack
+        const de = computeDayEndCounters(p4);
+        const sEl = document.querySelector('[data-sales-val="true"]');
+        const bEl = document.querySelector('[data-bills-val="true"]');
+        const gEl = document.querySelector('[data-profit-val="true"]');
+        if (sEl) sEl.textContent = `₹${de.sales.toLocaleString('en-IN')}`;
+        if (bEl) bEl.textContent = String(de.bills);
+        if (gEl) gEl.textContent = `₹${de.grossProfit.toLocaleString('en-IN')}`;
+        const bw = smoothstep01(playWindow(p4));
+        for (let bi = 0; bi < 7; bi++) {
+          const bar = document.querySelector<SVGRectElement>(`[data-rev-bar="${bi}"]`);
+          if (bar) bar.style.transform = `scaleY(${Math.max(0.08, bw).toFixed(3)})`;
+        }
+        for (let ci = 0; ci < 5; ci++) {
+          const chip = document.querySelector<HTMLElement>(`[data-csv-chip="${ci}"]`);
+          if (chip) {
+            const ck = clamp01((p4 - 0.38 - ci * 0.06) / 0.22);
+            chip.style.opacity = (0.35 + 0.65 * ck).toFixed(2);
+          }
+        }
+        // DemoCommandDeck reversible awning unroll (--deck-p)
+        const dP = scrollProgressForElement(cached.deckTop - easedScrollY, cached.deckH, vh);
+        if (deckRef?.current && Math.abs(dP - lastDeckP) > 0.004) {
+          lastDeckP = dP;
+          deckRef.current.style.setProperty('--deck-p', dP.toFixed(3));
+        }
+        // Footer parallax skyline (--sky-y, --cols-y)
+        const fP = scrollProgressForElement(cached.footerTop - easedScrollY, cached.footerH, vh);
+        if (footerRef?.current && Math.abs(fP - lastFooterP) > 0.004) {
+          lastFooterP = fP;
+          footerRef.current.style.setProperty('--sky-y', `${((1 - fP) * 26).toFixed(1)}px`);
+          footerRef.current.style.setProperty('--cols-y', `${((1 - fP) * 10).toFixed(1)}px`);
+        }
+        lastWrittenJourneyP = dollyP;
+      }
+
+      // Step shopper queue machine & react to 'arrive' and 'paid' events (only when not paused)
+      const evs = isPaused ? [] : sim.step(ambientDt, isReg);
       for (const ev of evs) {
         const rt = storeRuntimes[ev.shopIndex]!;
         if (ev.type === 'arrive') {
           rt.nodTimer = 1.1;
-          if (isLanding) director.emit(rt.cfg.id, 'arrive', nowMs);
+          if (isLanding && jp < 0.03) director.emit(rt.cfg.id, 'arrive', nowMs);
         } else if (ev.type === 'paid') {
           rt.paidPulse = 1.0;
-          if (isLanding) director.emit(rt.cfg.id, 'paid', nowMs);
+          if (isLanding && jp < 0.03) director.emit(rt.cfg.id, 'paid', nowMs);
         }
       }
 
@@ -1683,25 +2017,102 @@ export function HeroStage3D({
 
       clampLandingCam();
 
-      // Gentle 9s breathing + damped pointer parallax on /login & /register (capped at ~8px!)
+      // Scroll-scrubbed camera dolly into Sharma Kirana (jp > 0 ONLY — exact baseline at jp === 0!)
+      let camX = curCam.x;
+      let camY = curCam.y;
+      let camD = curCam.d;
+      let camOx = curCam.ox;
+      let camOy = curCam.oy;
+
+      if (isLanding && dollyP > 0.002) {
+        const travel = reducedMotion ? 0.65 : 1.0;
+        const dE = smoothstep01(dollyP);
+        // Dolly toward Sharma Kirana (x = -4.2), close up slightly in Ch2 (stock shelf), hold Ch3-Ch4
+        const shelfClose = smoothstep01(p2) * (1 - smoothstep01(p3)) * 1.4 * travel;
+        const targetX = -4.2;
+        const targetD = vw >= 1024 ? 7.6 - shelfClose : 9.4 - shelfClose * 0.7;
+        const targetOx = vw >= 1024 ? -Math.round(vw * 0.22) : 0;
+        const targetOy = vw >= 1024 ? 0 : Math.round(vh * 0.28);
+        camX = curCam.x + (targetX - curCam.x) * dE;
+        camY = curCam.y + (1.88 - curCam.y) * dE;
+        camD = curCam.d + (targetD - curCam.d) * dE;
+        camOx = curCam.ox + (targetOx - curCam.ox) * dE;
+        camOy = curCam.oy + (targetOy - curCam.oy) * dE;
+      }
+
+      // Gentle 9s breathing + damped pointer parallax on /login & /register (disabled under reducedMotion or pause)
       let swayOx = 0;
       let swayOy = 0;
-      if (isLogin || isReg) {
-        const amp = reducedMotion ? 0.35 : 1.0;
+      if ((isLogin || isReg) && !reducedMotion && !isPaused) {
         const pDamp = Math.min(1, dt * 6 || 1);
         parallaxX += (parallaxTargetX - parallaxX) * pDamp;
         parallaxY += (parallaxTargetY - parallaxY) * pDamp;
         const breath = Math.sin(elapsed * ((Math.PI * 2) / 9.0));
-        swayOx = Math.max(-8, Math.min(8, (breath * 3.5 + (isCoarse ? 0 : parallaxX * 4.5)) * amp));
-        swayOy = Math.max(-8, Math.min(8, (Math.cos(elapsed * ((Math.PI * 2) / 9.0)) * 2.0 + (isCoarse ? 0 : parallaxY * 3.0)) * amp));
+        swayOx = Math.max(-8, Math.min(8, breath * 3.5 + (isCoarse ? 0 : parallaxX * 4.5)));
+        swayOy = Math.max(-8, Math.min(8, Math.cos(elapsed * ((Math.PI * 2) / 9.0)) * 2.0 + (isCoarse ? 0 : parallaxY * 3.0)));
       }
 
-      camera.position.set(curCam.x, curCam.y, FRONT_Z + curCam.d);
-      camera.lookAt(curCam.x, curCam.y, FRONT_Z);
-      camera.setViewOffset(vw, vh, curCam.ox + swayOx, curCam.oy + swayOy, vw, vh);
+      camera.position.set(camX, camY, FRONT_Z + camD);
+      camera.lookAt(camX, camY, FRONT_Z);
+      camera.setViewOffset(vw, vh, camOx + swayOx, camOy + swayOy, vw, vh);
       camera.updateProjectionMatrix();
 
-      if (latestPointer.active) {
+      // Update pre-created Sharma Kirana journey props (pure functions of progress!)
+      const closed = computeShutterClosed(jp, p1, p4);
+      shutterPivot.visible = closed > 0.005;
+      shutterPivot.scale.y = Math.max(0.001, closed);
+      const awnOpen = computeAwningUnfurl(jp, p1);
+      storeRuntimes[0]!.awnA.opacity = 0.65 + 0.35 * awnOpen;
+      storeRuntimes[0]!.awnA.transparent = awnOpen < 0.999;
+
+      // Atta bag lifts out during Ch2 (Stock & barcode)
+      const ch2W = playWindow(p2);
+      if (isLanding && p2 > 0.05 && p2 < 0.99) {
+        attaBagMesh.visible = true;
+        const lift = smoothstep01(clamp01(ch2W / 0.45));
+        attaBagMesh.position.set(-0.28 + lift * 0.14, 1.06 + lift * 0.34, -0.68 + lift * 0.46);
+        attaBagMesh.rotation.y = lift * 0.25;
+        scanPhone.visible = true;
+        scanBeam.visible = ch2W > 0.2 && ch2W < 0.85;
+        scanBeam.position.y = -0.22 + Math.sin(ch2W * Math.PI * 4) * 0.09;
+      } else {
+        attaBagMesh.visible = false;
+        scanPhone.visible = false;
+        scanBeam.visible = false;
+      }
+
+      // 3 basket->counter hopping items during Ch3 (Busy counter)
+      const ch3W = playWindow(p3);
+      for (let hi = 0; hi < 3; hi++) {
+        const hp = clamp01((ch3W - hi * 0.22) / 0.32);
+        const hm = hopItems[hi]!;
+        if (isLanding && hp > 0.01 && hp < 0.99) {
+          hm.visible = true;
+          hm.position.set(-0.36 + hp * 0.58, 0.94 + Math.sin(hp * Math.PI) * 0.42, 0.56 - hp * 0.68);
+        } else {
+          hm.visible = false;
+        }
+      }
+
+      // Lighting mood progression (intensity/color ONLY — zero light toggles!)
+      const duskAmt = isLanding ? smoothstep01(p4) : 0;
+      const dawnAmt = isLanding && jp > 0.02 ? (1 - smoothstep01(p1 * 1.4)) * 0.35 : 0;
+      const warmAfternoon = isLanding ? smoothstep01(p3) * (1 - duskAmt) * 0.28 : 0;
+      const hemiScene = scene.children[0] as THREE.HemisphereLight;
+      hemiScene.intensity = 1.52 - dawnAmt * 0.3 - duskAmt * 0.25 + warmAfternoon * 0.15;
+
+      // Update auth reactions smoothing
+      authPendingGlow += (pendingTarget - authPendingGlow) * Math.min(1, dt * 8 || 1);
+      loginFocusGlow += (loginFocusTarget - loginFocusGlow) * Math.min(1, dt * 8 || 1);
+      if (plateFlipTimer > 0) {
+        plateFlipTimer = Math.max(0, plateFlipTimer - dt / 0.36);
+        statePlateMesh.rotation.y = Math.sin((1 - plateFlipTimer) * Math.PI) * Math.PI;
+      } else {
+        statePlateMesh.rotation.y = 0;
+      }
+
+      // Only allow hero store picking near progress 0!
+      if (latestPointer.active && (!isLanding || jp < 0.03)) {
         const hit = hitTestPoint(latestPointer.x, latestPointer.y, latestPointer.target);
         if (hit !== rayHoverRef.current) {
           rayHoverRef.current = hit;
@@ -1711,37 +2122,41 @@ export function HeroStage3D({
             onPreloadRef.current?.();
           }
         }
+      } else if (isLanding && jp >= 0.03 && rayHoverRef.current !== null) {
+        rayHoverRef.current = null;
+        document.body.style.cursor = '';
       }
 
-      // Gentle out-of-phase breathing on overhead cafe string lights
+      // Gentle out-of-phase breathing on overhead cafe string lights (brighter at dusk/night)
       for (let i = 0; i < STRING_BULB_COUNT; i++) {
-        const wave = 0.5 + 0.5 * Math.sin(elapsed * 1.45 + bulbPhases[i]!);
-        tmpColor.lerpColors(warmDim, warmBase, wave);
+        const wave = reducedMotion || isPaused ? 0.78 : 0.5 + 0.5 * Math.sin(elapsed * 1.45 + bulbPhases[i]!);
+        tmpColor.lerpColors(warmDim, warmBase, clamp01(wave + duskAmt * 0.25));
         stringInst.setColorAt(i, tmpColor);
       }
       if (stringInst.instanceColor) stringInst.instanceColor.needsUpdate = true;
 
-      // In-place warm mote drift near lamps (zero allocations!)
+      // In-place warm mote drift near lamps (paused cleanly when motionPaused)
       const attr = moteGeo.getAttribute('position') as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
       for (let i = 0; i < MOTE_COUNT; i++) {
         const ph = motePhase[i]!;
-        arr[i * 3] = moteBaseX[i]! + Math.sin(elapsed * 0.55 + ph) * 0.14;
-        arr[i * 3 + 1] = moteBaseY[i]! + Math.cos(elapsed * 0.42 + ph * 1.3) * 0.16;
+        arr[i * 3] = moteBaseX[i]! + Math.sin(elapsed * 0.55 + ph) * (reducedMotion ? 0.04 : 0.14);
+        arr[i * 3 + 1] = moteBaseY[i]! + Math.cos(elapsed * 0.42 + ph * 1.3) * (reducedMotion ? 0.04 : 0.16);
       }
       attr.needsUpdate = true;
 
       // Update stores, living shopkeepers, per-store laptop flash & expanding 900ms payment ring
       const activeH = getActiveHighlight() ?? loadingRef.current;
-      const allowHighlight = isLanding || isLogin;
+      const allowHighlight = (isLanding && jp < 0.03) || isLogin;
+      const anyLoginSpot = isLogin && Boolean(activeH);
       for (const rt of storeRuntimes) {
-        const wantH = allowHighlight && activeH === rt.cfg.type ? 1 : 0;
-        rt.hoverBlend = wantH;
+        const isSpot = allowHighlight && activeH === rt.cfg.type;
+        const dimFactor = anyLoginSpot && !isSpot ? 0.55 : 1.0;
+        rt.hoverBlend = isSpot ? 1 : 0;
         rt.group.position.y = rt.hoverBlend * 0.06;
 
-        // Shopkeeper idle breathing + out-of-phase head turn + nod & welcome hand gesture on 'arrive'
         const ph = rt.cfg.keeperPhase;
-        rt.keeperRoot.position.y = 1.04 + Math.sin(elapsed * 2.1 + ph) * 0.018;
+        rt.keeperRoot.position.y = 1.04 + Math.sin(elapsed * 2.1 + ph) * (reducedMotion ? 0.008 : 0.018);
         let nodX = 0;
         let waveZ = 0;
         if (rt.nodTimer > 0) {
@@ -1751,41 +2166,52 @@ export function HeroStage3D({
           waveZ = -0.95 * Math.sin(np * Math.PI) + Math.sin(np * Math.PI * 6) * 0.18;
         }
         rt.keeperNeck.rotation.x = nodX;
-        rt.keeperNeck.rotation.y = Math.sin(elapsed * 0.72 + ph) * 0.14;
+        rt.keeperNeck.rotation.y = Math.sin(elapsed * 0.72 + ph) * (reducedMotion ? 0.05 : 0.14);
         rt.keeperShoulder.rotation.z = waveZ;
 
-        // Paid pulse: per-store laptop emerald (#34d399) -> gold (#f5b530) -> white + rising ring (900ms)
+        // Paid pulse or Ch3 progress-driven halo pulse on Kirana
+        let ch3Ring = 0;
+        if (isLanding && rt.cfg.id === 'kirana' && ch3W > 0.05 && ch3W < 0.95) {
+          ch3Ring = ((ch3W * 3) % 1);
+        }
         if (rt.paidPulse > 0) {
           rt.paidPulse = Math.max(0, rt.paidPulse - dt / 0.9);
-          const p = 1 - rt.paidPulse; // 0 -> 1 over 900ms
-          const env = Math.sin(p * Math.PI);
+          const p = 1 - rt.paidPulse;
+          const env = reducedMotion ? 0.4 : Math.sin(p * Math.PI);
           tmpColor.lerpColors(emerald, gold, Math.min(1, p * 1.4));
           rt.laptopScreenMat.color.lerpColors(whiteTint, tmpColor, env * 0.85);
-
           rt.ringMesh.visible = true;
           rt.ringMesh.position.y = 0.94 + p * 0.86;
           rt.ringMesh.scale.setScalar(1 + p * 2.4);
           rt.ringMat.color.copy(tmpColor);
           rt.ringMat.opacity = (1 - p) * 0.9;
+        } else if (ch3Ring > 0) {
+          tmpColor.lerpColors(emerald, gold, ch3Ring);
+          rt.laptopScreenMat.color.lerpColors(whiteTint, tmpColor, 0.55);
+          rt.ringMesh.visible = true;
+          rt.ringMesh.position.y = 0.94 + ch3Ring * 0.72;
+          rt.ringMesh.scale.setScalar(1 + ch3Ring * 2.0);
+          rt.ringMat.color.copy(tmpColor);
+          rt.ringMat.opacity = (1 - ch3Ring) * 0.8;
         } else {
-          rt.laptopScreenMat.color.copy(whiteTint);
+          const boost = isLogin ? loginFocusGlow * 0.18 : 0;
+          rt.laptopScreenMat.color.setScalar(dimFactor + boost);
           rt.ringMesh.visible = false;
         }
 
-        // Sign typing warm glow pulse (fast rise -> 600ms decay, no stacking)
-        if (rt.signPulse > 0) {
-          rt.signPulse = Math.max(0, rt.signPulse - dt / 0.6);
-        }
-        rt.signGlowMat.opacity = 0.16 + rt.hoverBlend * 0.26 + rt.signPulse * 0.52;
-        rt.signMat.color.setScalar(1 + rt.hoverBlend * 0.08);
-        rt.awnA.emissiveIntensity = 0.18 + rt.hoverBlend * 0.22;
-        rt.doorPoolMat.opacity = (rt.cfg.id === 'electronics' ? 0.36 : 0.38) + rt.hoverBlend * 0.2 + rt.paidPulse * 0.18;
+        if (rt.signPulse > 0) rt.signPulse = Math.max(0, rt.signPulse - dt / 0.6);
+        const regPendingBoost = isReg && rt.cfg.id === 'apparel' ? authPendingGlow * 0.45 : 0;
+        rt.signGlowMat.opacity = 0.16 + rt.hoverBlend * 0.26 + rt.signPulse * 0.52 + regPendingBoost;
+        rt.signMat.color.setScalar((1 + rt.hoverBlend * 0.08) * dimFactor);
+        rt.awnA.emissiveIntensity = (0.18 + rt.hoverBlend * 0.22 + regPendingBoost) * dimFactor;
+        rt.doorPoolMat.opacity =
+          ((rt.cfg.id === 'electronics' ? 0.36 : 0.38) + rt.hoverBlend * 0.2 + rt.paidPulse * 0.18 + regPendingBoost) * dimFactor;
       }
 
-      animateShopperPool(sim.landingAgents, landingMeshes, !isReg, isLanding && vw >= 1024);
+      animateShopperPool(sim.landingAgents, landingMeshes, !isReg, isLanding && vw >= 1024 && jp < 0.03);
       animateShopperPool(sim.registerAgents, registerMeshes, isReg, false);
 
-      director.frame(nowMs, isLanding);
+      director.frame(nowMs, isLanding && jp < 0.03);
       projectOverlays();
       renderer.render(scene, camera);
     };
@@ -1956,13 +2382,34 @@ export function HeroStage3D({
       stageHandleRef.current = {
         resetAuthPresentation,
         waveKeeper: () => {
+          const now = performance.now();
+          if (now - lastWaveAt < 1400) return;
+          lastWaveAt = now;
           if (storeRuntimes[1]) storeRuntimes[1].nodTimer = 1.1;
         },
-        setStateCodeBadge: () => {},
-        setAuthPending: () => {},
-        setLoginFocusGlow: () => {},
+        setStateCodeBadge: (code: string) => {
+          drawStatePlate(statePlate.canvas, code);
+          statePlate.tex.needsUpdate = true;
+          plateFlipTimer = 1.0;
+        },
+        setAuthPending: (pending: boolean) => {
+          pendingTarget = pending ? 1 : 0;
+        },
+        setLoginFocusGlow: (active: boolean) => {
+          loginFocusTarget = active ? 1 : 0;
+        },
       };
     }
+
+    // Safely pre-compile shaders at idle so first scroll has no long task
+    const idleCompile = window.setTimeout(() => {
+      try {
+        void renderer.compileAsync?.(scene, camera);
+      } catch {
+        // ignore if unsupported
+      }
+    }, 150);
+    refreshCachedOffsets();
 
     window.__SHOPOS_STAGE_STATS__ = () => ({
       calls: renderer.info.render.calls,
@@ -2079,11 +2526,13 @@ export function HeroStage3D({
     const resizeObs = typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(() => {
           director.reset();
+          refreshCachedOffsets();
           computeTargets(true, performance.now());
           renderTick(0, performance.now());
         })
       : null;
     resizeObs?.observe(root);
+    if (journeyTrackRef?.current) resizeObs?.observe(journeyTrackRef.current);
 
     const onVisibility = () => {
       if (!document.hidden) {
@@ -2108,6 +2557,7 @@ export function HeroStage3D({
           );
           rt.signTex.needsUpdate = true;
         }
+        refreshCachedOffsets();
         renderTick(0, performance.now());
       });
     }
@@ -2118,7 +2568,15 @@ export function HeroStage3D({
       cancelAnimationFrame(rafId);
       setWebglOk(false);
     };
+    const onContextRestored = () => {
+      contextLost = false;
+      setWebglOk(true);
+      renderer.shadowMap.needsUpdate = true;
+      renderTick(0, performance.now());
+      rafId = requestAnimationFrame(loop);
+    };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     try {
       renderTick(0.016, performance.now());
@@ -2135,7 +2593,11 @@ export function HeroStage3D({
       rafId = requestAnimationFrame(loop);
       if (timestamp - lastRenderMs < FRAME_MIN_MS) return;
       timer.update(timestamp);
-      const shouldRender = !document.hidden && (routeRef.current !== 'landing' || heroOnScreen);
+      const isScrollScrubbing = Math.abs(scrollTargetY - easedScrollY) > 0.5;
+      const shouldRender =
+        !document.hidden &&
+        (routeRef.current !== 'landing' || heroOnScreen || easedScrollY < cached.trackEnd + 40) &&
+        (!pausedRef.current || isScrollScrubbing);
       if (!shouldRender) return;
       lastRenderMs = timestamp;
       const dt = Math.min(timer.getDelta(), 0.05);
@@ -2149,6 +2611,8 @@ export function HeroStage3D({
 
     return () => {
       fontCancelled = true;
+      window.clearTimeout(idleCompile);
+      window.removeEventListener('scroll', onScrollPassive);
       if (signPulseHandlerRef) signPulseHandlerRef.current = null;
       if (stageHandleRef) stageHandleRef.current = null;
       delete window.__SHOPOS_STAGE_STATS__;
@@ -2167,6 +2631,7 @@ export function HeroStage3D({
       document.removeEventListener('pointerleave', onPointerLeave);
       director.reset();
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       timer.disconnect();
       timer.dispose();
       disposeSceneResources(scene, textures);
@@ -2175,7 +2640,19 @@ export function HeroStage3D({
         canvasBox.removeChild(renderer.domElement);
       }
     };
-  }, [copyColumnRef, heroContainerRef, heroBoundsRef, signPulseHandlerRef, stageHandleRef, isCoarse]);
+  }, [
+    copyColumnRef,
+    heroContainerRef,
+    heroBoundsRef,
+    signPulseHandlerRef,
+    stageHandleRef,
+    stageHostRef,
+    journeyTrackRef,
+    chapterRefs,
+    deckRef,
+    footerRef,
+    isCoarse,
+  ]);
 
   return (
     <div

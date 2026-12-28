@@ -9,6 +9,7 @@ interface PublicShellProps {
   routeKey?: string;
   children: ReactNode;
   fit?: boolean;
+  stageHostRef?: React.MutableRefObject<HTMLDivElement | null>;
 }
 
 function getScrollTop(): number {
@@ -18,15 +19,29 @@ function getScrollTop(): number {
 
 /**
  * Owns the single sticky navbar, floating public banner, and persistent stage host.
- * On desktop /, the stage scrolls natively with the hero (position: absolute; height: 100dvh).
- * On mobile (<1024px), the stage aligns to the active route's dedicated [data-stage-slot] container.
+ * On desktop /, the stage host stays fixed during JourneyTrack and slides away seamlessly
+ * right before DemoCommandDeck (driven by HeroStage3D's single eased scroll clock).
+ * On mobile (<1024px) /, the host pins cleanly at 38svh below the hero slot while scrolling chapters.
  */
-export function PublicShell({ banner, header, stage, routeKey = '', children, fit = false }: PublicShellProps) {
+export function PublicShell({
+  banner,
+  header,
+  stage,
+  routeKey = '',
+  children,
+  fit = false,
+  stageHostRef: externalHostRef,
+}: PublicShellProps) {
   useClaimPublicBanner();
   const shellRef = useRef<HTMLDivElement>(null);
   const stackRef = useRef<HTMLDivElement>(null);
-  const stageHostRef = useRef<HTMLDivElement>(null);
+  const innerHostRef = useRef<HTMLDivElement | null>(null);
   const [scrolled, setScrolled] = useState(false);
+
+  const assignHost = (el: HTMLDivElement | null) => {
+    innerHostRef.current = el;
+    if (externalHostRef) externalHostRef.current = el;
+  };
 
   useEffect(() => {
     const syncScroll = () => setScrolled(getScrollTop() > 2);
@@ -52,34 +67,35 @@ export function PublicShell({ banner, header, stage, routeKey = '', children, fi
     };
   }, [routeKey]);
 
-  // Align persistent stage host to dedicated mobile slot on <1024px (no scroll-driven JS translate)
+  // Keep auth mobile slot aligned cleanly on <1024px; landing resets host transform on route change
   useEffect(() => {
     const shell = shellRef.current;
-    const host = stageHostRef.current;
+    const host = innerHostRef.current;
     if (!shell || !host) return;
 
     let slotObs: ResizeObserver | undefined;
 
     const applyGeometry = () => {
-      if (window.innerWidth >= 1024) {
+      if (window.innerWidth >= 1024 || routeKey === 'landing') {
         host.style.top = '';
         host.style.height = '';
-        host.dataset.mobileSlot = 'false';
+        if (routeKey !== 'landing') host.style.transform = '';
+        host.dataset.mobileSlot = routeKey === 'landing' && window.innerWidth < 1024 ? 'landing' : 'false';
         return;
       }
       const slot = shell.querySelector<HTMLElement>('[data-stage-slot="true"]');
       if (!slot) {
         host.style.top = '64px';
         host.style.height = '200px';
+        host.style.transform = '';
         host.dataset.mobileSlot = 'true';
         return;
       }
       const shellRect = shell.getBoundingClientRect();
       const slotRect = slot.getBoundingClientRect();
-      const top = Math.max(0, Math.round(slotRect.top - shellRect.top));
-      const height = Math.max(160, Math.round(slotRect.height));
-      host.style.top = `${top}px`;
-      host.style.height = `${height}px`;
+      host.style.top = `${Math.max(0, Math.round(slotRect.top - shellRect.top))}px`;
+      host.style.height = `${Math.max(160, Math.round(slotRect.height))}px`;
+      host.style.transform = '';
       host.dataset.mobileSlot = 'true';
     };
 
@@ -102,11 +118,14 @@ export function PublicShell({ banner, header, stage, routeKey = '', children, fi
   }, [routeKey, fit]);
 
   return (
-    <div ref={shellRef} className={fit ? 'public-dark public-fit' : 'public-dark'}>
+    <div
+      ref={shellRef}
+      className={fit ? 'public-dark public-fit' : 'public-dark public-landing'}
+    >
       <div ref={stackRef} className="public-stack" data-scrolled={scrolled}>
         {header}
       </div>
-      <div ref={stageHostRef} className="public-stage-host">
+      <div ref={assignHost} className="public-stage-host">
         {stage}
       </div>
       <div className="public-main flex flex-1 flex-col">{children}</div>

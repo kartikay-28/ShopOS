@@ -1,4 +1,4 @@
-import { Loader2 } from 'lucide-react';
+import { Loader2, Pause, Play } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { messageFor } from '@/api/messages';
@@ -7,6 +7,7 @@ import { PublicShell } from '@/features/session/components/PublicShell';
 import { PublicStageContext, type StageHandle } from '@/features/session/components/PublicStageContext';
 import type { HeroShopType } from '@/features/session/HeroStage3D';
 import { demoSignIn } from '@/features/session/sessionActions';
+import { readPausedPref, writePausedPref } from '@/features/session/shopDayJourney';
 
 const HeroStage3D = lazy(() =>
   import('@/features/session/HeroStage3D').then((m) => ({ default: m.HeroStage3D })),
@@ -45,10 +46,16 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
   const [slowWake, setSlowWake] = useState(false);
   const [demoError, setDemoError] = useState<Partial<Record<HeroShopType, string>>>({});
   const [pendingNav, setPendingNav] = useState<'login' | 'register' | null>(null);
+  const [motionPaused, setMotionPausedState] = useState<boolean>(() => readPausedPref());
 
   const copyColumnRef = useRef<HTMLElement | null>(null);
   const heroContainerRef = useRef<HTMLElement | null>(null);
   const heroBoundsRef = useRef<HTMLElement | null>(null);
+  const journeyTrackRef = useRef<HTMLElement | null>(null);
+  const chapterRefs = useRef<(HTMLElement | null)[]>([]);
+  const deckRef = useRef<HTMLElement | null>(null);
+  const footerRef = useRef<HTMLElement | null>(null);
+  const stageHostRef = useRef<HTMLDivElement | null>(null);
   const signPulseHandlerRef = useRef<(() => void) | null>(null);
   const stageHandleRef = useRef<StageHandle | null>(null);
   const prevRouteKindRef = useRef<'landing' | 'login' | 'register'>(routeKind);
@@ -56,11 +63,16 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
   const activePathRef = useRef(pathname);
   const requestSeqRef = useRef(0);
 
+  const setMotionPaused = useCallback((paused: boolean) => {
+    setMotionPausedState(paused);
+    writePausedPref(paused);
+  }, []);
+
   const triggerSignPulse = useCallback(() => {
     signPulseHandlerRef.current?.();
   }, []);
 
-  // Synchronously restore full auth presentation BEFORE browser paints the next route (covers logo, Back, links, signup).
+  // Synchronously restore full auth presentation BEFORE browser paints the next route (logo, Back, links, signup).
   useLayoutEffect(() => {
     const prev = prevRouteKindRef.current;
     prevRouteKindRef.current = routeKind;
@@ -76,7 +88,6 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
     if (!isRegister) setRegisterShopName('');
     setHoveredShop(null);
     setPendingNav(null);
-    // Keep loadingDemo visible until navigation leaves public routes (when /pos mounts)
   }, [pathname, isRegister]);
 
   useEffect(() => {
@@ -104,7 +115,6 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
       try {
         await demoSignIn(shopType);
         if (requestSeqRef.current === seq && activePathRef.current === startedOn) {
-          // Intentionally keep loadingDemo active until /pos renders and unmounts PublicLayout!
           navigate('/pos', { replace: true });
         } else if (requestSeqRef.current === seq) {
           if (slowTimerRef.current !== null) {
@@ -133,12 +143,9 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
     const el = document.getElementById(id);
     if (!el) return;
     e.preventDefault();
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
-  // One shared container everywhere (header, hero, chapters, footer, AND auth headers)
-  // Mobile (<1024px): flex justify-between so ShopOS + right buttons never touch or drift mid-bar
-  // Desktop (>=1024px): 1fr auto 1fr grid so links stay dead-center and logo never jumps across pages
   const headerNode = (
     <header className="w-full">
       <a
@@ -163,8 +170,8 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
           {isLanding && (
             <>
               <a
-                href="#how-it-works"
-                onClick={(e) => handleAnchor(e, 'how-it-works')}
+                href="#chapter-setup"
+                onClick={(e) => handleAnchor(e, 'chapter-setup')}
                 className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3.5 text-sm font-medium text-[#cbd5e1] transition-colors hover:bg-white/10 hover:text-[#f8fafc]"
               >
                 How it works
@@ -230,14 +237,20 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
         signText={registerShopName}
         highlightedShop={hoveredShop}
         loadingShop={loadingDemo}
+        motionPaused={motionPaused}
         onHoverShop={setHoveredShop}
         onStoreHoverPreload={preloadPos}
         onStoreSelect={(shop) => void triggerDemo(shop)}
         signPulseHandlerRef={signPulseHandlerRef}
         stageHandleRef={stageHandleRef}
+        stageHostRef={stageHostRef}
         copyColumnRef={copyColumnRef}
         heroContainerRef={heroContainerRef}
         heroBoundsRef={heroBoundsRef}
+        journeyTrackRef={journeyTrackRef}
+        chapterRefs={chapterRefs}
+        deckRef={deckRef}
+        footerRef={footerRef}
       />
     </Suspense>
   );
@@ -264,6 +277,12 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
         copyColumnRef,
         heroContainerRef,
         heroBoundsRef,
+        journeyTrackRef,
+        chapterRefs,
+        deckRef,
+        footerRef,
+        motionPaused,
+        setMotionPaused,
       }}
     >
       <PublicShell
@@ -272,10 +291,30 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
         stage={stageNode}
         routeKey={routeKind}
         fit={isAuth}
+        stageHostRef={stageHostRef}
       >
         <Suspense fallback={<div className="min-h-[60dvh] w-full" aria-hidden="true" />}>
           {children ?? <Outlet />}
         </Suspense>
+        {/* Quiet, keyboard-accessible corner pill to pause ambient 3D motion (scroll still scrubs!) */}
+        <button
+          type="button"
+          aria-pressed={motionPaused}
+          onClick={() => setMotionPaused(!motionPaused)}
+          className="pub-pause-pill"
+        >
+          {motionPaused ? (
+            <>
+              <Play className="size-3 shrink-0" aria-hidden="true" />
+              <span>Play motion</span>
+            </>
+          ) : (
+            <>
+              <Pause className="size-3 shrink-0" aria-hidden="true" />
+              <span>Pause motion</span>
+            </>
+          )}
+        </button>
       </PublicShell>
     </PublicStageContext.Provider>
   );
