@@ -5,6 +5,7 @@ import { ChapterWalkthrough } from './components/ChapterWalkthrough';
 import { DemoCommandDeck } from './components/DemoCommandDeck';
 import { usePublicStage } from './components/PublicStageContext';
 import type { HeroShopType } from './HeroStage3D';
+import { easeTowards, scrollProgressForElement } from './shopDayJourney';
 
 const STORE_LABELS: Record<HeroShopType, string> = {
   GROCERY: 'Sharma Kirana',
@@ -52,10 +53,75 @@ export function LandingPage() {
   const stage = usePublicStage();
   const isCoarse = useIsCoarsePointer();
   const ctaAurora = useInViewport<HTMLElement>();
+  const deckWrapRef = useRef<HTMLDivElement | null>(null);
+  const footerRef = useRef<HTMLElement | null>(null);
   const [localLoading, setLocalLoading] = useState<HeroShopType | null>(null);
   const loadingDemo = stage ? stage.loadingDemo : localLoading;
   const slowWake = stage?.slowWake ?? false;
   const demoError = stage?.demoError ?? {};
+
+  // Lightweight scroll progress strictly for DemoCommandDeck awning unroll & footer skyline parallax
+  // (decoupled completely from the Hero 3D street canvas!)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof requestAnimationFrame === 'undefined') return;
+    let rafId = 0;
+    let lastTs = performance.now();
+    let targetY = window.scrollY || 0;
+    let easedY = targetY;
+    let lastDeck = -1;
+    let lastFooter = -1;
+
+    const apply = (ts: number) => {
+      rafId = 0;
+      const dt = Math.min(50, Math.max(0, ts - lastTs));
+      lastTs = ts;
+      easedY = easeTowards(easedY, targetY, dt, 90);
+      const vh = window.innerHeight || 720;
+
+      const dEl = deckWrapRef.current;
+      if (dEl) {
+        const r = dEl.getBoundingClientRect();
+        const dTop = r.top + (window.scrollY || 0) - easedY;
+        const dp = scrollProgressForElement(dTop, r.height, vh);
+        if (Math.abs(dp - lastDeck) > 0.004) {
+          lastDeck = dp;
+          dEl.style.setProperty('--deck-p', dp.toFixed(3));
+        }
+      }
+      const fEl = footerRef.current;
+      if (fEl) {
+        const r = fEl.getBoundingClientRect();
+        const fTop = r.top + (window.scrollY || 0) - easedY;
+        const fp = scrollProgressForElement(fTop, r.height, vh);
+        if (Math.abs(fp - lastFooter) > 0.004) {
+          lastFooter = fp;
+          fEl.style.setProperty('--sky-y', `${((1 - fp) * 26).toFixed(1)}px`);
+          fEl.style.setProperty('--cols-y', `${((1 - fp) * 10).toFixed(1)}px`);
+        }
+      }
+
+      if (Math.abs(targetY - easedY) > 0.4) {
+        rafId = requestAnimationFrame(apply);
+      }
+    };
+
+    const schedule = () => {
+      targetY = window.scrollY || 0;
+      if (rafId === 0) {
+        lastTs = performance.now();
+        rafId = requestAnimationFrame(apply);
+      }
+    };
+
+    schedule();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   const handleDemo = (shopType: HeroShopType) => {
     if (stage) {
@@ -69,7 +135,7 @@ export function LandingPage() {
     const el = document.getElementById(id);
     if (!el) return;
     e.preventDefault();
-    el.scrollIntoView({ behavior: 'smooth', block: id.startsWith('chapter-') ? 'center' : 'start' });
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const loadingStoreName = loadingDemo ? STORE_LABELS[loadingDemo] : null;
@@ -78,114 +144,100 @@ export function LandingPage() {
 
   return (
     <main id="main-content" className="flex flex-1 flex-col">
-      {/* ═══ JOURNEY TRACK: Hero + 80svh dolly + 4 scroll-scrubbed chapters sharing ONE pinned 3D stage ═══ */}
-      <div
+      {/* ═══ HERO: exact untouched full-bleed evening street, scrolls away naturally ═══ */}
+      <section
         ref={(el) => {
-          if (stage) stage.journeyTrackRef.current = el;
+          if (stage) stage.heroBoundsRef.current = el;
         }}
-        data-journey-track="true"
-        className="relative z-10 flex flex-col"
+        className="relative flex w-full flex-col lg:-mt-16 lg:min-h-[100dvh] lg:justify-center lg:pt-16"
       >
-        <section
+        <div
           ref={(el) => {
-            if (stage) stage.heroBoundsRef.current = el;
+            if (stage) stage.heroContainerRef.current = el;
           }}
-          className="relative flex w-full flex-col lg:-mt-16 lg:min-h-[100svh] lg:justify-center lg:pt-16"
+          className="pointer-events-none relative z-20 mx-auto w-full max-w-[85rem] bg-[#060913] px-6 pb-3 pt-3 lg:bg-transparent lg:px-10 lg:py-0"
         >
-          {/* On mobile (<1024px) the pinned 38svh stage sits right under the header; push copy below it */}
-          <div className="h-[38svh] shrink-0 lg:hidden" aria-hidden="true" />
           <div
             ref={(el) => {
-              if (stage) stage.heroContainerRef.current = el;
+              if (stage) stage.copyColumnRef.current = el;
             }}
-            className="pointer-events-none relative z-20 mx-auto w-full max-w-[85rem] bg-[#060913]/95 px-6 pb-4 pt-4 lg:bg-transparent lg:px-10 lg:py-0"
+            className="space-y-3 lg:w-[min(32rem,42%)] lg:max-w-[32rem] lg:space-y-4"
           >
-            <div
-              ref={(el) => {
-                if (stage) stage.copyColumnRef.current = el;
-              }}
-              data-hero-copy="true"
-              className="space-y-3 lg:w-[min(32rem,42%)] lg:max-w-[32rem] lg:space-y-4"
+            <h1
+              className="text-[1.9rem] font-bold leading-[1.06] tracking-[-0.025em] text-[#f8fafc] sm:text-4xl lg:text-[3.2rem]"
+              style={{ textWrap: 'balance' }}
             >
-              <h1
-                className="text-[1.9rem] font-bold leading-[1.06] tracking-[-0.025em] text-[#f8fafc] sm:text-4xl lg:text-[3.2rem]"
-                style={{ textWrap: 'balance' }}
+              One clean system to run every shop.
+            </h1>
+            <p className="max-w-[44ch] text-[0.9375rem] leading-[1.55] text-[#cbd5e1] sm:text-base">
+              Billing, stock, barcodes, UPI and udhaar for kirana, fashion and electronics shops. No special hardware needed.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-0.5 sm:gap-3">
+              <Link
+                to="/register"
+                onMouseEnter={() => stage?.preloadRegister()}
+                onFocus={() => stage?.preloadRegister()}
+                className="pointer-events-auto inline-flex h-11 min-h-11 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-[0.9375rem] font-semibold text-[#060913] transition-colors hover:bg-[#fbbf24] sm:h-12 sm:min-h-12 sm:px-6"
               >
-                One clean system to run every shop.
-              </h1>
-              <p className="max-w-[44ch] text-[0.9375rem] leading-[1.55] text-[#cbd5e1] sm:text-base">
-                Billing, stock, barcodes, UPI and udhaar for kirana, fashion and electronics shops. No special hardware needed.
-              </p>
+                Create your shop
+              </Link>
+              <a
+                href="#live-demos"
+                onClick={(e) => scrollTo(e, 'live-demos')}
+                className="pointer-events-auto inline-flex h-11 min-h-11 items-center justify-center rounded-full border border-white/25 bg-[#060913]/50 px-5 text-[0.9375rem] font-semibold text-[#f8fafc] transition-colors hover:border-white/45 hover:bg-white/10 sm:h-12 sm:min-h-12 sm:px-6"
+              >
+                Try a live demo
+              </a>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 pt-0.5 sm:gap-3">
-                <Link
-                  to="/register"
-                  onMouseEnter={() => stage?.preloadRegister()}
-                  onFocus={() => stage?.preloadRegister()}
-                  className="pointer-events-auto inline-flex h-11 min-h-11 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-[0.9375rem] font-semibold text-[#060913] transition-colors hover:bg-[#fbbf24] sm:h-12 sm:min-h-12 sm:px-6"
-                >
-                  Create your shop
-                </Link>
-                <a
-                  href="#live-demos"
-                  onClick={(e) => scrollTo(e, 'live-demos')}
-                  className="pointer-events-auto inline-flex h-11 min-h-11 items-center justify-center rounded-full border border-white/25 bg-[#060913]/50 px-5 text-[0.9375rem] font-semibold text-[#f8fafc] transition-colors hover:border-white/45 hover:bg-white/10 sm:h-12 sm:min-h-12 sm:px-6"
-                >
-                  Try a live demo
-                </a>
-              </div>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#cbd5e1] sm:text-sm lg:flex-col lg:gap-y-1.5">
+              <li className="flex items-center gap-1.5">
+                <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
+                <span>Phone or laptop</span>
+              </li>
+              <li className="flex items-center gap-1.5">
+                <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
+                <span>A PIN for every cashier</span>
+              </li>
+              <li className="flex items-center gap-1.5">
+                <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
+                <span>GSTR-1 working files</span>
+              </li>
+            </ul>
 
-              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#cbd5e1] sm:text-sm lg:flex-col lg:gap-y-1.5">
-                <li className="flex items-center gap-1.5">
-                  <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
-                  <span>Phone or laptop</span>
-                </li>
-                <li className="flex items-center gap-1.5">
-                  <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
-                  <span>A PIN for every cashier</span>
-                </li>
-                <li className="flex items-center gap-1.5">
-                  <Check className="size-3.5 shrink-0 text-[#22C98A] sm:size-4" aria-hidden="true" />
-                  <span>GSTR-1 working files</span>
-                </li>
-              </ul>
-
-              <div className="min-h-7 pt-0.5" role="status" aria-live="polite">
-                {loadingStoreName && (
-                  <span className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[#f59e0b]/45 bg-[#0b1120] px-3 py-1 text-xs font-semibold text-[#fde68a]">
-                    <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
-                    <span>
-                      Opening {loadingStoreName}…
-                      {slowWake ? ' The server is waking up. This can take a few minutes.' : ''}
-                    </span>
+            <div className="min-h-7 pt-0.5" role="status" aria-live="polite">
+              {loadingStoreName && (
+                <span className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[#f59e0b]/45 bg-[#0b1120] px-3 py-1 text-xs font-semibold text-[#fde68a]">
+                  <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                  <span>
+                    Opening {loadingStoreName}…
+                    {slowWake ? ' The server is waking up. This can take a few minutes.' : ''}
                   </span>
-                )}
-              </div>
-
-              <p className="select-none pt-1 text-center text-xs font-semibold text-[#cbd5e1] lg:hidden">
-                {hintText}
-              </p>
+                </span>
+              )}
             </div>
           </div>
-        </section>
+        </div>
 
-        {/* Scroll space (~60svh desktop) for dolly transition from 3-store street into Sharma Kirana */}
-        <div className="hidden h-[55svh] lg:block" aria-hidden="true" />
+        <div
+          data-stage-slot="true"
+          className="pointer-events-none h-[240px] w-full shrink-0 sm:h-[290px] lg:hidden"
+          aria-hidden="true"
+        />
+        <p className="relative z-20 select-none bg-[#060913] px-6 py-2 text-center text-xs font-semibold text-[#cbd5e1] lg:hidden">
+          {hintText}
+        </p>
+      </section>
 
-        {/* Four scroll-scrubbed chapters of a shop owner's day */}
-        <ChapterWalkthrough />
-      </div>
-
-      {/* ═══ OPAQUE DARK SECTIONS BELOW JOURNEY TRACK ═══ */}
+      {/* ═══ OPAQUE DARK SECTIONS BELOW HERO (scroll-scrubbed How It Works lives cleanly here!) ═══ */}
       <div
         data-below-fold="true"
         className="relative z-20 flex flex-col gap-[clamp(48px,6vw,84px)] bg-[#060913] pt-[clamp(36px,5vw,68px)]"
       >
-        <div
-          ref={(el) => {
-            if (stage) stage.deckRef.current = el;
-          }}
-        >
+        <ChapterWalkthrough />
+
+        <div ref={deckWrapRef}>
           <DemoCommandDeck
             loadingDemo={loadingDemo}
             demoError={demoError}
@@ -239,12 +291,9 @@ export function LandingPage() {
 
         {/* 4-column Footer with quiet parallax skyline silhouette */}
         <footer
-          ref={(el) => {
-            if (stage) stage.footerRef.current = el;
-          }}
+          ref={footerRef}
           className="relative overflow-hidden border-t border-white/10 bg-[#060913]"
         >
-          {/* Quiet skyline silhouette driven by --footer-p from the single scroll clock */}
           <svg
             aria-hidden="true"
             viewBox="0 0 1200 120"
@@ -281,7 +330,7 @@ export function LandingPage() {
                 <h3 className="text-sm font-bold text-[#f8fafc]">Product</h3>
                 <ul className="flex flex-col text-sm text-[#cbd5e1]">
                   {[
-                    ['How it works', 'chapter-setup'],
+                    ['How it works', 'how-it-works'],
                     ['Set up', 'chapter-setup'],
                     ['Stock', 'chapter-stock'],
                     ['Billing', 'chapter-billing'],

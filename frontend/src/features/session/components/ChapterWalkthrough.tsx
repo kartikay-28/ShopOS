@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowRight,
   CalendarClock,
   Check,
   FileSpreadsheet,
@@ -7,8 +8,16 @@ import {
   Send,
   ShieldCheck,
 } from 'lucide-react';
-import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { usePublicStage } from './PublicStageContext';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  clamp01,
+  computeDayEndCounters,
+  computeStockValues,
+  easeTowards,
+  playWindow,
+  rangeProgress,
+  smoothstep01,
+} from '../shopDayJourney';
 
 type TradeKey = 'GROCERY' | 'APPAREL' | 'ELECTRONICS' | 'GENERAL';
 
@@ -61,49 +70,47 @@ const REV_BARS: readonly { day: string; value: number; today?: boolean }[] = [
 
 const MAX_BAR = 13860;
 
-const DAY_STEPS = [
-  { id: 'chapter-setup', label: 'Morning' },
-  { id: 'chapter-stock', label: 'Stock' },
-  { id: 'chapter-billing', label: 'Counter' },
-  { id: 'chapter-dayend', label: 'Close' },
-] as const;
-
 /** Sample QR with 3 recognizable finder squares — deliberately UNSCANNABLE (no upi://, no payee). */
 function SampleQrGraphic() {
   return (
-    <svg
-      viewBox="0 0 21 21"
-      className="size-24 shrink-0 rounded-xl bg-white p-2 text-[#060913]"
-      role="img"
-      aria-label="Sample unscannable QR graphic for 695 rupees"
-    >
-      {/* 3 finder squares so it reads as a QR at a glance */}
-      <rect x="0" y="0" width="6" height="6" fill="currentColor" />
-      <rect x="1" y="1" width="4" height="4" fill="#fff" />
-      <rect x="2" y="2" width="2" height="2" fill="currentColor" />
-      <rect x="15" y="0" width="6" height="6" fill="currentColor" />
-      <rect x="16" y="1" width="4" height="4" fill="#fff" />
-      <rect x="17" y="2" width="2" height="2" fill="currentColor" />
-      <rect x="0" y="15" width="6" height="6" fill="currentColor" />
-      <rect x="1" y="16" width="4" height="4" fill="#fff" />
-      <rect x="2" y="17" width="2" height="2" fill="currentColor" />
-      {/* Broken data modules (no valid timing or format info => unscannable) */}
-      <rect x="8" y="2" width="2" height="2" fill="currentColor" />
-      <rect x="11" y="4" width="2" height="2" fill="currentColor" />
-      <rect x="2" y="8" width="2" height="3" fill="currentColor" />
-      <rect x="6" y="9" width="2" height="2" fill="currentColor" />
-      <rect x="13" y="8" width="3" height="2" fill="currentColor" />
-      <rect x="17" y="9" width="3" height="3" fill="currentColor" />
-      <rect x="8" y="15" width="2" height="4" fill="currentColor" />
-      <rect x="12" y="14" width="4" height="2" fill="currentColor" />
-      <rect x="17" y="15" width="3" height="3" fill="currentColor" />
-      <rect x="12" y="18" width="3" height="2" fill="currentColor" />
-      {/* Clear crossed center so cameras never treat it as real payment code */}
-      <rect x="8" y="8" width="5" height="5" rx="1" fill="#fff" />
-      <text x="10.5" y="12" textAnchor="middle" fontSize="4.2" fontWeight="800" fill="#060913">
-        ×
-      </text>
-    </svg>
+    <div className="relative shrink-0 overflow-hidden rounded-xl bg-white p-2">
+      <svg
+        viewBox="0 0 21 21"
+        className="size-24 text-[#060913]"
+        role="img"
+        aria-label="Sample unscannable QR graphic for 695 rupees"
+      >
+        <rect x="0" y="0" width="6" height="6" fill="currentColor" />
+        <rect x="1" y="1" width="4" height="4" fill="#fff" />
+        <rect x="2" y="2" width="2" height="2" fill="currentColor" />
+        <rect x="15" y="0" width="6" height="6" fill="currentColor" />
+        <rect x="16" y="1" width="4" height="4" fill="#fff" />
+        <rect x="17" y="2" width="2" height="2" fill="currentColor" />
+        <rect x="0" y="15" width="6" height="6" fill="currentColor" />
+        <rect x="1" y="16" width="4" height="4" fill="#fff" />
+        <rect x="2" y="17" width="2" height="2" fill="currentColor" />
+        <rect x="8" y="2" width="2" height="2" fill="currentColor" />
+        <rect x="11" y="4" width="2" height="2" fill="currentColor" />
+        <rect x="2" y="8" width="2" height="3" fill="currentColor" />
+        <rect x="6" y="9" width="2" height="2" fill="currentColor" />
+        <rect x="13" y="8" width="3" height="2" fill="currentColor" />
+        <rect x="17" y="9" width="3" height="3" fill="currentColor" />
+        <rect x="8" y="15" width="2" height="4" fill="currentColor" />
+        <rect x="12" y="14" width="4" height="2" fill="currentColor" />
+        <rect x="17" y="15" width="3" height="3" fill="currentColor" />
+        <rect x="12" y="18" width="3" height="2" fill="currentColor" />
+        <rect x="8" y="8" width="5" height="5" rx="1" fill="#fff" />
+        <text x="10.5" y="12" textAnchor="middle" fontSize="4.2" fontWeight="800" fill="#060913">
+          ×
+        </text>
+      </svg>
+      <div
+        data-qr-shimmer="true"
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-transparent via-[#22C98A]/45 to-transparent"
+        style={{ transform: 'translate3d(-120%, 0, 0)', opacity: 0 }}
+      />
+    </div>
   );
 }
 
@@ -118,11 +125,30 @@ function AttaThumb() {
   );
 }
 
-function TradePanel() {
+function TradePanel({ autoTour }: { autoTour: boolean }) {
   const [selected, setSelected] = useState<TradeKey>('GROCERY');
+  const stoppedRef = useRef(false);
+  const touredRef = useRef(false);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const selectedIdx = TRADE_OPTIONS.findIndex((t) => t.key === selected);
   const current = TRADE_OPTIONS[selectedIdx] ?? TRADE_OPTIONS[0]!;
+
+  // One polite preset tour on first scroll entry; stops permanently on hover, focus, or tap.
+  useEffect(() => {
+    if (!autoTour || touredRef.current || stoppedRef.current) return;
+    touredRef.current = true;
+    const seq: TradeKey[] = ['APPAREL', 'ELECTRONICS', 'GENERAL', 'GROCERY'];
+    const timers = seq.map((key, idx) =>
+      window.setTimeout(() => {
+        if (!stoppedRef.current) setSelected(key);
+      }, (idx + 1) * 1100),
+    );
+    return () => timers.forEach((id) => window.clearTimeout(id));
+  }, [autoTour]);
+
+  const stopTour = () => {
+    stoppedRef.current = true;
+  };
 
   const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
     let next = idx;
@@ -132,12 +158,17 @@ function TradePanel() {
     else if (e.key === 'End') next = TRADE_OPTIONS.length - 1;
     else return;
     e.preventDefault();
+    stopTour();
     setSelected(TRADE_OPTIONS[next]!.key);
     tabRefs.current[next]?.focus();
   };
 
   return (
-    <div className="space-y-4 rounded-3xl border border-white/12 bg-[#0b1120]/96 p-5 sm:p-6">
+    <div
+      onMouseEnter={stopTour}
+      onFocus={stopTour}
+      className="space-y-4 rounded-3xl border border-white/10 bg-[#0b1120] p-5 sm:p-6"
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-semibold text-[#f8fafc]">Shop type preset</span>
         <span className="rounded-full border border-white/15 px-2.5 py-0.5 text-xs font-medium text-[#94a3b8]">
@@ -152,7 +183,7 @@ function TradePanel() {
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-1.5 left-1.5 hidden rounded-xl bg-[#16213a] transition-transform duration-75 ease-out sm:block"
+          className="pointer-events-none absolute inset-y-1.5 left-1.5 hidden rounded-xl bg-[#16213a] transition-transform duration-150 ease-out sm:block"
           style={{
             width: 'calc((100% - 12px - 18px) / 4)',
             transform: `translateX(calc(${selectedIdx} * (100% + 6px)))`,
@@ -173,9 +204,12 @@ function TradePanel() {
               aria-selected={active}
               aria-controls={`trade-panel-${t.key}`}
               tabIndex={active ? 0 : -1}
-              onClick={() => setSelected(t.key)}
+              onClick={() => {
+                stopTour();
+                setSelected(t.key);
+              }}
               onKeyDown={(e) => onTabKeyDown(e, idx)}
-              className={`relative z-10 min-h-11 rounded-xl border px-3 text-sm font-semibold transition-colors duration-75 sm:border-transparent ${
+              className={`relative z-10 min-h-11 rounded-xl border px-3 text-sm font-semibold transition-colors duration-100 sm:border-transparent ${
                 active
                   ? 'bg-[#16213a] text-[#f8fafc] sm:bg-transparent'
                   : 'border-transparent text-[#94a3b8] hover:text-[#f8fafc]'
@@ -201,7 +235,7 @@ function TradePanel() {
           {current.fields.map((field) => (
             <span
               key={field}
-              className="rounded-full border border-white/14 bg-[#0b1120] px-3 py-1.5 text-sm font-medium text-[#f8fafc]"
+              className="rounded-full border border-white/14 bg-[#0b1120] px-3 py-1.5 text-sm font-medium text-[#f8fafc] transition-colors duration-150"
             >
               {field}
             </span>
@@ -225,104 +259,291 @@ function TradePanel() {
 }
 
 /**
- * Scroll-scrubbed 4-chapter storyboard inside JourneyTrack.
- * - Consistent left column (~40% width) on desktop, zero backdrop-filter over live canvas.
- * - Solid/near-solid panels keep real DOM text readable and accessible for screen readers.
- * - Default DOM renders the final settled state (64, 28, ₹695.00, ₹12,480, 38, ₹1,940).
- * - HeroStage3D drives --p and live scrubbed counters via refs with zero React setState.
+ * Classic alternating 2-column centered-timeline "How it works" section
+ * driven smoothly by its own single passive, tau=90ms eased scroll clock:
+ * - Hero 3D street canvas stays completely untouched above!
+ * - Zero React setState inside scroll/rAF (direct CSS var --cp & ref DOM writes).
+ * - 100% reversible whether scrolling up or down.
+ * - Defaults to final settled values (64, 28, ₹695.00, ₹12,480, 38, ₹1,940) in static/jsdom HTML.
  */
 export function ChapterWalkthrough() {
-  const stage = usePublicStage();
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const spineRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const nodeRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const [ch1Entered, setCh1Entered] = useState(false);
 
-  const jumpToChapter = (e: MouseEvent<HTMLAnchorElement>, id: string) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    e.preventDefault();
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  };
+  // Trigger single preset auto-tour when Chapter 1 first enters view
+  useEffect(() => {
+    const ch1 = rowRefs.current[0];
+    if (!ch1 || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setCh1Entered(true);
+          obs.disconnect();
+        }
+      },
+      { threshold: 0.3 },
+    );
+    obs.observe(ch1);
+    return () => obs.disconnect();
+  }, []);
+
+  // Single passive scroll clock (tau = 90ms) driving timeline spine, chapter reveals,
+  // barcode laser, stock counters, receipt lines, QR shimmer, revenue bars, and CSV chips.
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section || typeof window === 'undefined' || typeof requestAnimationFrame === 'undefined') return;
+
+    let rafId = 0;
+    let lastTs = performance.now();
+    let targetY = window.scrollY || 0;
+    let easedY = targetY;
+
+    const tick = (ts: number) => {
+      rafId = 0;
+      const dt = Math.min(50, Math.max(0, ts - lastTs));
+      lastTs = ts;
+      easedY = easeTowards(easedY, targetY, dt, 90);
+      const vh = window.innerHeight || 720;
+
+      // 1. Spine continuous progress fill across all 4 chapters
+      const sRect = section.getBoundingClientRect();
+      const sTop = sRect.top + (window.scrollY || 0) - easedY;
+      const sHeight = Math.max(1, sRect.height);
+      const spineP = rangeProgress(vh * 0.62 - sTop, 120, Math.max(240, sHeight - 180));
+      if (spineRef.current) {
+        spineRef.current.style.transform = `scaleY(${Math.max(0.02, spineP).toFixed(3)})`;
+      }
+
+      // 2. Per-chapter reversible progress (0 = approaching, 1 = settled)
+      const cPs: [number, number, number, number] = [1, 1, 1, 1];
+      for (let i = 0; i < 4; i++) {
+        const row = rowRefs.current[i];
+        if (!row) continue;
+        const r = row.getBoundingClientRect();
+        const rTop = r.top + (window.scrollY || 0) - easedY;
+        const rCenter = rTop + r.height * 0.5;
+        // Glide in smoothly as chapter rises from bottom of screen to center
+        const enterP = smoothstep01(rangeProgress(vh * 0.96 - rTop, 0, Math.max(180, vh * 0.42)));
+        row.style.setProperty('--cp', enterP.toFixed(3));
+        // Scrub progress (0..1) inside each chapter while passing through the viewport
+        const scrubP = rangeProgress(vh * 0.85 - rTop, 0, Math.max(220, r.height * 0.78 + vh * 0.16));
+        cPs[i] = scrubP;
+
+        const node = nodeRefs.current[i];
+        if (node) {
+          node.dataset.lit = rCenter <= vh * 0.68 ? 'true' : 'false';
+        }
+      }
+
+      // Ch 2: Barcode laser (2 clean passes) + green confirm flash + reversible stock counters (40->64, 30->28)
+      const p2 = cPs[1];
+      const lw = playWindow(p2);
+      const laserEl = section.querySelector<HTMLElement>('[data-scan-laser="true"]');
+      if (laserEl) {
+        laserEl.style.opacity = lw > 0.02 && lw < 0.94 ? '1' : '0';
+        const pass = Math.sin(lw * Math.PI * 2) * 0.5 + 0.5;
+        laserEl.style.transform = `translate3d(0, ${(pass * 52).toFixed(1)}px, 0)`;
+      }
+      const flashEl = section.querySelector<HTMLElement>('[data-scan-flash="true"]');
+      if (flashEl) {
+        const f = lw > 0.82 && lw < 0.99 ? Math.sin(((lw - 0.82) / 0.17) * Math.PI) : 0;
+        flashEl.style.opacity = (f * 0.28).toFixed(3);
+      }
+      const stk = computeStockValues(p2);
+      const attaEl = section.querySelector('[data-atta-val="true"]');
+      const dalEl = section.querySelector('[data-dal-val="true"]');
+      if (attaEl) attaEl.textContent = String(stk.atta);
+      if (dalEl) dalEl.textContent = String(stk.dal);
+
+      // Ch 3: Sequential receipt line reveal + QR diagonal shimmer sweep
+      const p3 = cPs[2];
+      const rw = playWindow(p3);
+      for (let ri = 0; ri < 6; ri++) {
+        const row = section.querySelector<HTMLElement>(`[data-receipt-line="${ri}"]`);
+        if (row) {
+          const k = clamp01((rw - ri * 0.1) / 0.26);
+          row.style.opacity = (0.3 + 0.7 * k).toFixed(2);
+        }
+      }
+      const qrShimmer = section.querySelector<HTMLElement>('[data-qr-shimmer="true"]');
+      if (qrShimmer) {
+        const sp = clamp01((rw - 0.45) / 0.45);
+        qrShimmer.style.opacity = sp > 0.02 && sp < 0.98 ? '1' : '0';
+        qrShimmer.style.transform = `translate3d(${(-100 + sp * 360).toFixed(1)}%, 0, 0) skewX(-18deg)`;
+      }
+
+      // Ch 4: Reversible day-end counters (₹0->₹12,480 / 0->38 / ₹0->₹1,940) + staggered bars + CSV chips
+      const p4 = cPs[3];
+      const de = computeDayEndCounters(p4);
+      const sEl = section.querySelector('[data-sales-val="true"]');
+      const bEl = section.querySelector('[data-bills-val="true"]');
+      const gEl = section.querySelector('[data-profit-val="true"]');
+      if (sEl) sEl.textContent = `₹${de.sales.toLocaleString('en-IN')}`;
+      if (bEl) bEl.textContent = String(de.bills);
+      if (gEl) gEl.textContent = `₹${de.grossProfit.toLocaleString('en-IN')}`;
+      const barBase = playWindow(p4);
+      for (let bi = 0; bi < 7; bi++) {
+        const bar = section.querySelector<SVGRectElement>(`[data-rev-bar="${bi}"]`);
+        if (bar) {
+          const bk = smoothstep01(clamp01((barBase - bi * 0.06) / 0.55));
+          bar.style.transform = `scaleY(${Math.max(0.08, bk).toFixed(3)})`;
+        }
+      }
+      for (let ci = 0; ci < 5; ci++) {
+        const chip = section.querySelector<HTMLElement>(`[data-csv-chip="${ci}"]`);
+        if (chip) {
+          const ck = clamp01((p4 - 0.36 - ci * 0.06) / 0.22);
+          chip.style.opacity = (0.35 + 0.65 * ck).toFixed(2);
+        }
+      }
+
+      if (Math.abs(targetY - easedY) > 0.4) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    const schedule = () => {
+      targetY = window.scrollY || 0;
+      if (rafId === 0) {
+        lastTs = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    schedule();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   return (
     <section
       id="how-it-works"
+      ref={sectionRef}
       aria-labelledby="walkthrough-heading"
-      className="relative mx-auto w-full max-w-[85rem] px-6 lg:px-10"
+      className="mx-auto w-full max-w-[85rem] px-6 lg:px-10"
     >
-      <h2 id="walkthrough-heading" className="sr-only">
-        How ShopOS works
-      </h2>
-
-      {/* Desktop 4-step Day Rail along left edge (opaque so scrolled cards never bleed behind it) */}
-      <nav
-        aria-label="Shop day chapters"
-        className="sticky top-[calc(var(--shell-h,64px)+12px)] z-30 mb-6 flex w-full max-w-[30rem] items-center justify-between gap-2 rounded-full border border-white/12 bg-[#0b1120] px-3 py-2 shadow-lg lg:mb-0 lg:max-w-[33rem]"
-      >
-        {DAY_STEPS.map((st, idx) => (
-          <a
-            key={st.id}
-            href={`#${st.id}`}
-            data-rail-step={idx}
-            onClick={(e) => jumpToChapter(e, st.id)}
-            className="inline-flex min-h-9 flex-1 items-center justify-center rounded-full px-2 text-xs font-semibold text-[#cbd5e1] transition-colors hover:bg-white/10 hover:text-[#f8fafc] sm:text-sm"
-          >
-            {st.label}
-          </a>
-        ))}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 overflow-hidden rounded-full bg-white/10"
+      <div className="mb-4 max-w-xl">
+        <h2
+          id="walkthrough-heading"
+          className="text-2xl font-bold tracking-[-0.02em] text-[#f8fafc] sm:text-3xl"
         >
-          <div data-day-fill="true" className="h-full w-full origin-left bg-[#f59e0b]" style={{ transform: 'scaleX(0)' }} />
-        </div>
-      </nav>
+          How it works
+        </h2>
+      </div>
 
-      {/* Four chapters in ONE consistent left column (~40–44% width on desktop); 3D shop frames on the right */}
-      <div className="flex flex-col">
-        {/* 1. Morning setup */}
-        <article
+      <div className="relative">
+        {/* Continuous vertical timeline spine + scroll-scrubbed amber fill */}
+        <div
+          className="pointer-events-none absolute inset-y-16 left-1/2 hidden w-px -translate-x-1/2 overflow-hidden bg-white/12 lg:block"
+          aria-hidden="true"
+        >
+          <div
+            ref={spineRef}
+            data-spine-fill="true"
+            className="h-full w-full origin-top bg-[#f59e0b]"
+            style={{ transform: 'scaleY(1)' }}
+          />
+        </div>
+
+        {/* Chapter 1: Morning setup */}
+        <div
           id="chapter-setup"
           ref={(el) => {
-            if (stage) stage.chapterRefs.current[0] = el;
+            rowRefs.current[0] = el;
           }}
-          data-chapter-idx="0"
-          className="journey-panel flex flex-col justify-center py-10 lg:min-h-[125svh] lg:w-[min(33rem,44%)] lg:py-16"
+          className="cw-row relative grid grid-cols-1 items-center gap-8 py-10 lg:min-h-[72vh] lg:grid-cols-[1fr_48px_1fr] lg:py-12"
         >
-          <div className="space-y-4 rounded-3xl border border-white/12 bg-[#060913]/92 p-5 sm:p-6">
-            <p className="text-xs font-semibold text-[#fde68a]">1 · Morning setup</p>
+          <div className="cw-copy cw-from-left space-y-4 lg:order-1">
+            <div className="flex items-center gap-3 lg:hidden">
+              <span className="num inline-flex size-8 items-center justify-center rounded-full border border-[#f59e0b]/55 bg-[#f59e0b]/15 font-mono text-sm font-bold text-[#fde68a]">
+                1
+              </span>
+              <span className="text-sm font-semibold text-[#94a3b8]">Chapter 1 of 4</span>
+            </div>
             <h3
               className="font-bold tracking-[-0.02em] text-[#f8fafc]"
-              style={{ fontSize: 'clamp(1.6rem, 1.15rem + 1.2vw, 2.2rem)', lineHeight: 1.12 }}
+              style={{ fontSize: 'clamp(1.65rem, 1.15rem + 1.5vw, 2.35rem)', lineHeight: 1.12 }}
             >
               Set up once. Fits your trade.
             </h3>
-            <p className="text-sm leading-[1.6] text-[#cbd5e1] sm:text-base">
-              Sign up first, then choose a shop type in onboarding. Product fields and allowed units adapt while GST registration stays a separate setting.
+            <p className="max-w-[46ch] text-base leading-[1.65] text-[#cbd5e1]">
+              Sign up first, then choose a shop type in onboarding. Product fields and allowed units adapt for Grocery, Apparel, Electronics or General, while GST registration stays a separate setting.
             </p>
-            <TradePanel />
+            <p className="inline-flex items-center gap-2 text-sm text-[#94a3b8]">
+              <Check className="size-4 shrink-0 text-[#22C98A]" aria-hidden="true" />
+              <span>Change shop type before adding products</span>
+            </p>
           </div>
-        </article>
 
-        {/* 2. Stock & barcode */}
-        <article
+          <div className="relative hidden h-full items-center justify-center lg:order-2 lg:flex" aria-hidden="true">
+            <span
+              ref={(el) => {
+                nodeRefs.current[0] = el;
+              }}
+              data-lit="true"
+              className="cw-node num relative z-10 inline-flex size-9 items-center justify-center rounded-full border border-white/20 bg-[#060913] font-mono text-sm font-bold text-[#94a3b8]"
+            >
+              1
+            </span>
+          </div>
+
+          <div className="cw-preview cw-from-right lg:order-3">
+            <TradePanel autoTour={ch1Entered} />
+          </div>
+        </div>
+
+        {/* Chapter 2: Stock and barcode */}
+        <div
           id="chapter-stock"
           ref={(el) => {
-            if (stage) stage.chapterRefs.current[1] = el;
+            rowRefs.current[1] = el;
           }}
-          data-chapter-idx="1"
-          className="journey-panel flex flex-col justify-center py-10 lg:min-h-[125svh] lg:w-[min(33rem,44%)] lg:py-16"
+          className="cw-row relative grid grid-cols-1 items-center gap-8 py-10 lg:min-h-[72vh] lg:grid-cols-[1fr_48px_1fr] lg:py-12"
         >
-          <div className="space-y-4 rounded-3xl border border-white/12 bg-[#060913]/92 p-5 sm:p-6">
-            <p className="text-xs font-semibold text-[#67e8f9]">2 · Stock and barcode</p>
+          <div className="cw-copy cw-from-right space-y-4 lg:order-3">
+            <div className="flex items-center gap-3 lg:hidden">
+              <span className="num inline-flex size-8 items-center justify-center rounded-full border border-[#f59e0b]/55 bg-[#f59e0b]/15 font-mono text-sm font-bold text-[#fde68a]">
+                2
+              </span>
+              <span className="text-sm font-semibold text-[#94a3b8]">Chapter 2 of 4</span>
+            </div>
             <h3
               className="font-bold tracking-[-0.02em] text-[#f8fafc]"
-              style={{ fontSize: 'clamp(1.6rem, 1.15rem + 1.2vw, 2.2rem)', lineHeight: 1.12 }}
+              style={{ fontSize: 'clamp(1.65rem, 1.15rem + 1.5vw, 2.35rem)', lineHeight: 1.12 }}
             >
               Know what is on the shelf.
             </h3>
-            <p className="text-sm leading-[1.6] text-[#cbd5e1] sm:text-base">
-              Scan with a phone camera or USB scanner, add a compressed WebP photo under 80 KB, and log every count and purchase.
+            <p className="max-w-[46ch] text-base leading-[1.65] text-[#cbd5e1]">
+              Scan with a phone camera or USB scanner, add a compressed WebP photo under 80 KB, and keep every stock count and purchase recorded.
             </p>
+            <p className="inline-flex items-center gap-2 text-sm text-[#94a3b8]">
+              <ArrowRight className="size-4 shrink-0 text-[#22D3EE]" aria-hidden="true" />
+              <span>Every movement logs before and after stock</span>
+            </p>
+          </div>
 
-            <div className="space-y-4 rounded-3xl border border-white/12 bg-[#0b1120]/96 p-5 sm:p-6">
+          <div className="relative hidden h-full items-center justify-center lg:order-2 lg:flex" aria-hidden="true">
+            <span
+              ref={(el) => {
+                nodeRefs.current[1] = el;
+              }}
+              data-lit="true"
+              className="cw-node num relative z-10 inline-flex size-9 items-center justify-center rounded-full border border-white/20 bg-[#060913] font-mono text-sm font-bold text-[#94a3b8]"
+            >
+              2
+            </span>
+          </div>
+
+          <div className="cw-preview cw-from-left lg:order-1">
+            <div className="space-y-4 rounded-3xl border border-white/10 bg-[#0b1120] p-5 sm:p-6">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#f8fafc]">
                   <ScanBarcode className="size-4 text-[#22D3EE]" aria-hidden="true" />
@@ -357,6 +578,12 @@ export function ChapterWalkthrough() {
                   style={{ opacity: 0 }}
                   aria-hidden="true"
                 />
+                <div
+                  data-scan-flash="true"
+                  className="pointer-events-none absolute inset-0 bg-[#22C98A]"
+                  style={{ opacity: 0 }}
+                  aria-hidden="true"
+                />
               </div>
 
               <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#060913] p-3.5">
@@ -385,30 +612,52 @@ export function ChapterWalkthrough() {
               </div>
             </div>
           </div>
-        </article>
+        </div>
 
-        {/* 3. Busy counter */}
-        <article
+        {/* Chapter 3: Busy counter */}
+        <div
           id="chapter-billing"
           ref={(el) => {
-            if (stage) stage.chapterRefs.current[2] = el;
+            rowRefs.current[2] = el;
           }}
-          data-chapter-idx="2"
-          className="journey-panel flex flex-col justify-center py-10 lg:min-h-[125svh] lg:w-[min(33rem,44%)] lg:py-16"
+          className="cw-row relative grid grid-cols-1 items-center gap-8 py-10 lg:min-h-[72vh] lg:grid-cols-[1fr_48px_1fr] lg:py-12"
         >
-          <div className="space-y-4 rounded-3xl border border-white/12 bg-[#060913]/92 p-5 sm:p-6">
-            <p className="text-xs font-semibold text-[#6ee7b7]">3 · Busy counter</p>
+          <div className="cw-copy cw-from-left space-y-4 lg:order-1">
+            <div className="flex items-center gap-3 lg:hidden">
+              <span className="num inline-flex size-8 items-center justify-center rounded-full border border-[#f59e0b]/55 bg-[#f59e0b]/15 font-mono text-sm font-bold text-[#fde68a]">
+                3
+              </span>
+              <span className="text-sm font-semibold text-[#94a3b8]">Chapter 3 of 4</span>
+            </div>
             <h3
               className="font-bold tracking-[-0.02em] text-[#f8fafc]"
-              style={{ fontSize: 'clamp(1.6rem, 1.15rem + 1.2vw, 2.2rem)', lineHeight: 1.12 }}
+              style={{ fontSize: 'clamp(1.65rem, 1.15rem + 1.5vw, 2.35rem)', lineHeight: 1.12 }}
             >
               Bill fast and get paid your way.
             </h3>
-            <p className="text-sm leading-[1.6] text-[#cbd5e1] sm:text-base">
+            <p className="max-w-[46ch] text-base leading-[1.65] text-[#cbd5e1]">
               Show an exact-amount UPI QR for the cashier to confirm once paid, or put credit straight onto a customer’s udhaar ledger.
             </p>
+            <p className="inline-flex items-center gap-2 text-sm text-[#94a3b8]">
+              <ShieldCheck className="size-4 shrink-0 text-[#22C98A]" aria-hidden="true" />
+              <span>Cashier confirms payment; nothing is auto-confirmed</span>
+            </p>
+          </div>
 
-            <div className="space-y-4 rounded-3xl border border-white/12 bg-[#0b1120]/96 p-5 sm:p-6">
+          <div className="relative hidden h-full items-center justify-center lg:order-2 lg:flex" aria-hidden="true">
+            <span
+              ref={(el) => {
+                nodeRefs.current[2] = el;
+              }}
+              data-lit="true"
+              className="cw-node num relative z-10 inline-flex size-9 items-center justify-center rounded-full border border-white/20 bg-[#060913] font-mono text-sm font-bold text-[#94a3b8]"
+            >
+              3
+            </span>
+          </div>
+
+          <div className="cw-preview cw-from-right lg:order-3">
+            <div className="space-y-4 rounded-3xl border border-white/10 bg-[#0b1120] p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="num font-mono text-sm font-bold text-[#f8fafc]">SKS/2627/000042</span>
                 <span className="rounded-full border border-white/15 px-2.5 py-0.5 text-xs font-medium text-[#94a3b8]">
@@ -478,30 +727,52 @@ export function ChapterWalkthrough() {
               </div>
             </div>
           </div>
-        </article>
+        </div>
 
-        {/* 4. Evening close */}
-        <article
+        {/* Chapter 4: Evening close */}
+        <div
           id="chapter-dayend"
           ref={(el) => {
-            if (stage) stage.chapterRefs.current[3] = el;
+            rowRefs.current[3] = el;
           }}
-          data-chapter-idx="3"
-          className="journey-panel flex flex-col justify-center py-10 lg:min-h-[125svh] lg:w-[min(33rem,44%)] lg:py-16"
+          className="cw-row relative grid grid-cols-1 items-center gap-8 py-10 lg:min-h-[72vh] lg:grid-cols-[1fr_48px_1fr] lg:py-12"
         >
-          <div className="space-y-4 rounded-3xl border border-white/12 bg-[#060913]/92 p-5 sm:p-6">
-            <p className="text-xs font-semibold text-[#fde68a]">4 · Evening close</p>
+          <div className="cw-copy cw-from-right space-y-4 lg:order-3">
+            <div className="flex items-center gap-3 lg:hidden">
+              <span className="num inline-flex size-8 items-center justify-center rounded-full border border-[#f59e0b]/55 bg-[#f59e0b]/15 font-mono text-sm font-bold text-[#fde68a]">
+                4
+              </span>
+              <span className="text-sm font-semibold text-[#94a3b8]">Chapter 4 of 4</span>
+            </div>
             <h3
               className="font-bold tracking-[-0.02em] text-[#f8fafc]"
-              style={{ fontSize: 'clamp(1.6rem, 1.15rem + 1.2vw, 2.2rem)', lineHeight: 1.12 }}
+              style={{ fontSize: 'clamp(1.65rem, 1.15rem + 1.5vw, 2.35rem)', lineHeight: 1.12 }}
             >
               Close the day knowing your numbers.
             </h3>
-            <p className="text-sm leading-[1.6] text-[#cbd5e1] sm:text-base">
+            <p className="max-w-[46ch] text-base leading-[1.65] text-[#cbd5e1]">
               Review sales, bills, gross profit, low-stock items and upcoming expiry dates, then download GSTR-1 working files for your accountant.
             </p>
+            <p className="inline-flex items-center gap-2 text-sm text-[#94a3b8]">
+              <FileSpreadsheet className="size-4 shrink-0 text-[#22D3EE]" aria-hidden="true" />
+              <span>Working files ready in CSV format</span>
+            </p>
+          </div>
 
-            <div className="space-y-4 rounded-3xl border border-white/12 bg-[#0b1120]/96 p-5 sm:p-6">
+          <div className="relative hidden h-full items-center justify-center lg:order-2 lg:flex" aria-hidden="true">
+            <span
+              ref={(el) => {
+                nodeRefs.current[3] = el;
+              }}
+              data-lit="true"
+              className="cw-node num relative z-10 inline-flex size-9 items-center justify-center rounded-full border border-white/20 bg-[#060913] font-mono text-sm font-bold text-[#94a3b8]"
+            >
+              4
+            </span>
+          </div>
+
+          <div className="cw-preview cw-from-left lg:order-1">
+            <div className="space-y-4 rounded-3xl border border-white/10 bg-[#0b1120] p-5 sm:p-6">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-[#f8fafc]">End-of-day summary</span>
                 <span className="rounded-full border border-white/15 px-2.5 py-0.5 text-xs font-medium text-[#94a3b8]">
@@ -599,7 +870,7 @@ export function ChapterWalkthrough() {
               </div>
             </div>
           </div>
-        </article>
+        </div>
       </div>
     </section>
   );

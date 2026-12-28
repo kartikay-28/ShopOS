@@ -29,10 +29,6 @@ export interface PublicStageContextValue {
   copyColumnRef: React.MutableRefObject<HTMLElement | null>;
   heroContainerRef: React.MutableRefObject<HTMLElement | null>;
   heroBoundsRef: React.MutableRefObject<HTMLElement | null>;
-  journeyTrackRef: React.MutableRefObject<HTMLElement | null>;
-  chapterRefs: React.MutableRefObject<(HTMLElement | null)[]>;
-  deckRef: React.MutableRefObject<HTMLElement | null>;
-  footerRef: React.MutableRefObject<HTMLElement | null>;
   motionPaused: boolean;
   setMotionPaused: (paused: boolean) => void;
 }

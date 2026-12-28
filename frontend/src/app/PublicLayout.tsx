@@ -51,11 +51,6 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
   const copyColumnRef = useRef<HTMLElement | null>(null);
   const heroContainerRef = useRef<HTMLElement | null>(null);
   const heroBoundsRef = useRef<HTMLElement | null>(null);
-  const journeyTrackRef = useRef<HTMLElement | null>(null);
-  const chapterRefs = useRef<(HTMLElement | null)[]>([]);
-  const deckRef = useRef<HTMLElement | null>(null);
-  const footerRef = useRef<HTMLElement | null>(null);
-  const stageHostRef = useRef<HTMLDivElement | null>(null);
   const signPulseHandlerRef = useRef<(() => void) | null>(null);
   const stageHandleRef = useRef<StageHandle | null>(null);
   const prevRouteKindRef = useRef<'landing' | 'login' | 'register'>(routeKind);
@@ -143,7 +138,7 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
     const el = document.getElementById(id);
     if (!el) return;
     e.preventDefault();
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const headerNode = (
@@ -170,8 +165,8 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
           {isLanding && (
             <>
               <a
-                href="#chapter-setup"
-                onClick={(e) => handleAnchor(e, 'chapter-setup')}
+                href="#how-it-works"
+                onClick={(e) => handleAnchor(e, 'how-it-works')}
                 className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3.5 text-sm font-medium text-[#cbd5e1] transition-colors hover:bg-white/10 hover:text-[#f8fafc]"
               >
                 How it works
@@ -243,14 +238,9 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
         onStoreSelect={(shop) => void triggerDemo(shop)}
         signPulseHandlerRef={signPulseHandlerRef}
         stageHandleRef={stageHandleRef}
-        stageHostRef={stageHostRef}
         copyColumnRef={copyColumnRef}
         heroContainerRef={heroContainerRef}
         heroBoundsRef={heroBoundsRef}
-        journeyTrackRef={journeyTrackRef}
-        chapterRefs={chapterRefs}
-        deckRef={deckRef}
-        footerRef={footerRef}
       />
     </Suspense>
   );
@@ -277,10 +267,6 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
         copyColumnRef,
         heroContainerRef,
         heroBoundsRef,
-        journeyTrackRef,
-        chapterRefs,
-        deckRef,
-        footerRef,
         motionPaused,
         setMotionPaused,
       }}
@@ -291,7 +277,6 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
         stage={stageNode}
         routeKey={routeKind}
         fit={isAuth}
-        stageHostRef={stageHostRef}
       >
         <Suspense fallback={<div className="min-h-[60dvh] w-full" aria-hidden="true" />}>
           {children ?? <Outlet />}
