@@ -296,22 +296,23 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
         <Suspense fallback={<div className="min-h-[60dvh] w-full" aria-hidden="true" />}>
           {children ?? <Outlet />}
         </Suspense>
-        {/* Quiet, keyboard-accessible corner pill to pause ambient 3D motion (scroll still scrubs!) */}
+        {/* Quiet, keyboard-accessible corner pill to pause ambient 3D motion (icon-only circle on mobile) */}
         <button
           type="button"
           aria-pressed={motionPaused}
+          aria-label={motionPaused ? 'Play motion' : 'Pause motion'}
           onClick={() => setMotionPaused(!motionPaused)}
           className="pub-pause-pill"
         >
           {motionPaused ? (
             <>
-              <Play className="size-3 shrink-0" aria-hidden="true" />
-              <span>Play motion</span>
+              <Play className="size-3.5 shrink-0 sm:size-3" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only">Play motion</span>
             </>
           ) : (
             <>
-              <Pause className="size-3 shrink-0" aria-hidden="true" />
-              <span>Pause motion</span>
+              <Pause className="size-3.5 shrink-0 sm:size-3" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only">Pause motion</span>
             </>
           )}
         </button>

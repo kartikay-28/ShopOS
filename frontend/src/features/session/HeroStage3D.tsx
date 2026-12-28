@@ -1361,6 +1361,7 @@ export function HeroStage3D({
     let scrollTargetY = typeof window !== 'undefined' ? window.scrollY : 0;
     let easedScrollY = scrollTargetY;
     let lastWrittenJourneyP = -1;
+    let lastJourneyPForOverlay = 0;
     let lastWrittenChapterP: [number, number, number, number] = [-1, -1, -1, -1];
     let lastDeckP = -1;
     let lastFooterP = -1;
@@ -1870,7 +1871,7 @@ export function HeroStage3D({
 
       const hint = streetHintRef.current;
       if (hint) {
-        if (isLanding && vw >= 1024) {
+        if (isLanding && vw >= 1024 && lastJourneyPForOverlay < 0.03) {
           projVec.set(0, -0.18, 2.35).project(camera);
           const hx = (projVec.x * 0.5 + 0.5) * vw;
           const hy = Math.min(vh - 28, (-projVec.y * 0.5 + 0.5) * vh + 10);
@@ -1905,6 +1906,7 @@ export function HeroStage3D({
       const jp = isLanding
         ? rangeProgress(easedScrollY, cached.trackTop, Math.max(cached.trackTop + 1, cached.chRanges[3].end))
         : 0;
+      lastJourneyPForOverlay = jp;
       const p1 = isLanding ? rangeProgress(easedScrollY, cached.chRanges[0].start, cached.chRanges[0].end) : 0;
       const p2 = isLanding ? rangeProgress(easedScrollY, cached.chRanges[1].start, cached.chRanges[1].end) : 0;
       const p3 = isLanding ? rangeProgress(easedScrollY, cached.chRanges[2].start, cached.chRanges[2].end) : 0;
@@ -2043,14 +2045,14 @@ export function HeroStage3D({
       if (isLanding && dollyP > 0.002) {
         const travel = reducedMotion ? 0.65 : 1.0;
         const dE = smoothstep01(dollyP);
-        // Dolly toward Sharma Kirana (x = -4.2), close up slightly in Ch2 (stock shelf), hold Ch3-Ch4
-        const shelfClose = smoothstep01(p2) * (1 - smoothstep01(p3)) * 1.4 * travel;
+        // Dolly toward Sharma Kirana (x = -4.2) keeping the full signboard + awning framed below the navbar
+        const shelfClose = smoothstep01(p2) * (1 - smoothstep01(p3)) * 1.15 * travel;
         const targetX = -4.2;
-        const targetD = vw >= 1024 ? 7.6 - shelfClose : 9.4 - shelfClose * 0.7;
+        const targetD = vw >= 1024 ? 10.6 - shelfClose : 11.4 - shelfClose * 0.7;
         const targetOx = vw >= 1024 ? -Math.round(vw * 0.22) : 0;
-        const targetOy = vw >= 1024 ? 0 : Math.round(vh * 0.28);
+        const targetOy = vw >= 1024 ? -28 : Math.round(vh * 0.28);
         camX = curCam.x + (targetX - curCam.x) * dE;
-        camY = curCam.y + (1.88 - curCam.y) * dE;
+        camY = curCam.y + (2.06 - curCam.y) * dE;
         camD = curCam.d + (targetD - curCam.d) * dE;
         camOx = curCam.ox + (targetOx - curCam.ox) * dE;
         camOy = curCam.oy + (targetOy - curCam.oy) * dE;

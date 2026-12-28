@@ -251,10 +251,10 @@ export function ChapterWalkthrough() {
         How ShopOS works
       </h2>
 
-      {/* Desktop 4-step Day Rail along left edge (progress fill driven via --day-p) */}
+      {/* Desktop 4-step Day Rail along left edge (opaque so scrolled cards never bleed behind it) */}
       <nav
         aria-label="Shop day chapters"
-        className="sticky top-[calc(var(--shell-h,64px)+12px)] z-30 mb-6 flex w-full max-w-[30rem] items-center justify-between gap-2 rounded-full border border-white/12 bg-[#0b1120]/96 px-3 py-2 lg:mb-0 lg:max-w-[33rem]"
+        className="sticky top-[calc(var(--shell-h,64px)+12px)] z-30 mb-6 flex w-full max-w-[30rem] items-center justify-between gap-2 rounded-full border border-white/12 bg-[#0b1120] px-3 py-2 shadow-lg lg:mb-0 lg:max-w-[33rem]"
       >
         {DAY_STEPS.map((st, idx) => (
           <a
